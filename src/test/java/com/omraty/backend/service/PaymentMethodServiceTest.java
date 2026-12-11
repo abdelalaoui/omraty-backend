@@ -46,6 +46,7 @@ class PaymentMethodServiceTest {
                 null,
                 null,
                 null,
+                null,
                 enabled,
                 1,
                 LocalDateTime.now(),
@@ -265,5 +266,99 @@ class PaymentMethodServiceTest {
         assertThat(result).isEqualTo(withLogo);
         verify(paymentMethodRepository)
                 .updateLogo(eq(1L), eq("https://cdn.example.com/payment-method/x.png"));
+    }
+
+    @Test
+    void getTutorialOrThrow_withEnabledMethodAndVideo_returnsMethod() {
+        PaymentMethod withVideo = withTutorialVideo(method("MOOV", true), "https://cdn/v.mp4");
+        when(paymentMethodRepository.findByCode("MOOV")).thenReturn(Optional.of(withVideo));
+
+        assertThat(paymentMethodService().getTutorialOrThrow("moov")).isEqualTo(withVideo);
+    }
+
+    @Test
+    void getTutorialOrThrow_withoutVideo_throwsNotFound() {
+        when(paymentMethodRepository.findByCode("MOOV"))
+                .thenReturn(Optional.of(method("MOOV", true)));
+
+        assertThatThrownBy(() -> paymentMethodService().getTutorialOrThrow("MOOV"))
+                .isInstanceOf(PaymentMethodException.PaymentMethodNotFoundException.class);
+    }
+
+    @Test
+    void getTutorialOrThrow_withDisabledMethod_throwsNotFound() {
+        when(paymentMethodRepository.findByCode("MOOV"))
+                .thenReturn(
+                        Optional.of(withTutorialVideo(method("MOOV", false), "https://cdn/v.mp4")));
+
+        assertThatThrownBy(() -> paymentMethodService().getTutorialOrThrow("MOOV"))
+                .isInstanceOf(PaymentMethodException.PaymentMethodNotFoundException.class);
+    }
+
+    @Test
+    void updateTutorialVideo_withUnsupportedContentType_throwsException() {
+        MultipartFile mov =
+                new MockMultipartFile("video", "demo.mov", "video/quicktime", "x".getBytes());
+
+        assertThatThrownBy(() -> paymentMethodService().updateTutorialVideo(1L, mov))
+                .isInstanceOf(PaymentMethodException.InvalidPaymentMethodRequestException.class);
+    }
+
+    @Test
+    void updateTutorialVideo_withEmptyFile_throwsException() {
+        MultipartFile empty = new MockMultipartFile("video", "demo.mp4", "video/mp4", new byte[0]);
+
+        assertThatThrownBy(() -> paymentMethodService().updateTutorialVideo(1L, empty))
+                .isInstanceOf(PaymentMethodException.InvalidPaymentMethodRequestException.class);
+    }
+
+    @Test
+    void updateTutorialVideo_withValidFile_storesAndSavesPublicUrl() {
+        MultipartFile video =
+                new MockMultipartFile("video", "demo.mp4", "video/mp4", "content".getBytes());
+        PaymentMethod updated = withTutorialVideo(method("MOOV", true), "https://cdn/v.mp4");
+        when(fileStorageService.store(video, "payment-method")).thenReturn("payment-method/v.mp4");
+        when(publicUrlResolver.toPublicUrl("payment-method/v.mp4")).thenReturn("https://cdn/v.mp4");
+        when(paymentMethodRepository.updateTutorialVideo(1L, "https://cdn/v.mp4"))
+                .thenReturn(Optional.of(updated));
+
+        assertThat(paymentMethodService().updateTutorialVideo(1L, video)).isEqualTo(updated);
+    }
+
+    @Test
+    void removeTutorialVideo_clearsUrl() {
+        PaymentMethod cleared = method("MOOV", true);
+        when(paymentMethodRepository.updateTutorialVideo(1L, null))
+                .thenReturn(Optional.of(cleared));
+
+        assertThat(paymentMethodService().removeTutorialVideo(1L)).isEqualTo(cleared);
+    }
+
+    @Test
+    void removeTutorialVideo_whenNotFound_throwsException() {
+        when(paymentMethodRepository.updateTutorialVideo(1L, null)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentMethodService().removeTutorialVideo(1L))
+                .isInstanceOf(PaymentMethodException.PaymentMethodNotFoundException.class);
+    }
+
+    private PaymentMethod withTutorialVideo(PaymentMethod m, String videoUrl) {
+        return new PaymentMethod(
+                m.id(),
+                m.code(),
+                m.nameFr(),
+                m.nameEn(),
+                m.nameAr(),
+                m.merchantNumber(),
+                m.merchantName(),
+                m.instructionsFr(),
+                m.instructionsEn(),
+                m.instructionsAr(),
+                m.logoUrl(),
+                videoUrl,
+                m.enabled(),
+                m.displayOrder(),
+                m.createdAt(),
+                m.updatedAt());
     }
 }

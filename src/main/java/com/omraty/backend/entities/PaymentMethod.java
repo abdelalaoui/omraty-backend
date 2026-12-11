@@ -11,7 +11,8 @@ import java.time.LocalDateTime;
  * <p>nameFr/instructionsFr sont seuls requis ; nameEn/nameAr/instructionsEn/instructionsAr sont
  * nullables, avec repli sur la variante fr si absents (voir PaymentMethodMapper), même logique que
  * ServiceCard. enabled contrôle la présence dans GET /payment-methods ; displayOrder son ordre
- * d'affichage.
+ * d'affichage. tutorialVideoUrl (nullable) : vidéo démonstrative montrée dans l'app avant l'écran
+ * du code de paiement (voir migration V71).
  */
 public record PaymentMethod(
         long id,
@@ -25,6 +26,7 @@ public record PaymentMethod(
         String instructionsEn,
         String instructionsAr,
         String logoUrl,
+        String tutorialVideoUrl,
         boolean enabled,
         int displayOrder,
         LocalDateTime createdAt,

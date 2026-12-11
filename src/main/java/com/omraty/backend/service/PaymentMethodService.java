@@ -30,6 +30,13 @@ public class PaymentMethodService {
     private static final long MAX_LOGO_SIZE_BYTES = 5L * 1024 * 1024;
     private static final Set<String> ALLOWED_LOGO_CONTENT_TYPES = Set.of("image/jpeg", "image/png");
 
+    // Même dossier public que les logos (voir SecurityConfig, /uploads/payment-method/**). MP4
+    // uniquement : seul format lu de façon fiable par le lecteur natif Android et iOS de l'app.
+    // Garder MAX_TUTORIAL_VIDEO_SIZE_BYTES aligné sur spring.servlet.multipart (application.yml).
+    private static final String TUTORIAL_VIDEO_SUBDIR = "payment-method";
+    static final long MAX_TUTORIAL_VIDEO_SIZE_BYTES = 50L * 1024 * 1024;
+    private static final Set<String> ALLOWED_TUTORIAL_VIDEO_CONTENT_TYPES = Set.of("video/mp4");
+
     private final PaymentMethodRepository paymentMethodRepository;
     private final FileStorageService fileStorageService;
     private final PublicUrlResolver publicUrlResolver;
@@ -190,6 +197,69 @@ public class PaymentMethodService {
                         () ->
                                 new PaymentMethodException.PaymentMethodNotFoundException(
                                         "Moyen de paiement introuvable (id=" + id + ")"));
+    }
+
+    /**
+     * Vidéo démonstrative du moyen de paiement actif [code], pour GET
+     * /payment-methods/{code}/tutorial (voir PaymentMethodController).
+     *
+     * @throws PaymentMethodException.PaymentMethodNotFoundException si le code n'existe pas, si le
+     *     moyen est désactivé ou s'il n'a pas de vidéo — l'app passe alors directement au code de
+     *     paiement.
+     */
+    public PaymentMethod getTutorialOrThrow(String code) {
+        return findByCode(code == null ? null : code.trim().toUpperCase(Locale.ROOT))
+                .filter(PaymentMethod::enabled)
+                .filter(method -> method.tutorialVideoUrl() != null)
+                .orElseThrow(
+                        () ->
+                                new PaymentMethodException.PaymentMethodNotFoundException(
+                                        "Aucune vidéo démonstrative pour ce moyen de paiement"
+                                                + " (code="
+                                                + code
+                                                + ")"));
+    }
+
+    /**
+     * Upload admin de la vidéo démonstrative (même mécanisme S3/local que {@link #updateLogo}) :
+     * remplace l'éventuelle vidéo précédente, ne touche à rien d'autre.
+     */
+    public PaymentMethod updateTutorialVideo(long id, MultipartFile video) {
+        validateTutorialVideo(video);
+        String storedKey = fileStorageService.store(video, TUTORIAL_VIDEO_SUBDIR);
+        String videoUrl = publicUrlResolver.toPublicUrl(storedKey);
+        return paymentMethodRepository
+                .updateTutorialVideo(id, videoUrl)
+                .orElseThrow(
+                        () ->
+                                new PaymentMethodException.PaymentMethodNotFoundException(
+                                        "Moyen de paiement introuvable (id=" + id + ")"));
+    }
+
+    /** Retire la vidéo démonstrative : l'app ne la montre plus pour ce moyen de paiement. */
+    public PaymentMethod removeTutorialVideo(long id) {
+        return paymentMethodRepository
+                .updateTutorialVideo(id, null)
+                .orElseThrow(
+                        () ->
+                                new PaymentMethodException.PaymentMethodNotFoundException(
+                                        "Moyen de paiement introuvable (id=" + id + ")"));
+    }
+
+    private void validateTutorialVideo(MultipartFile video) {
+        if (video == null || video.isEmpty()) {
+            throw new PaymentMethodException.InvalidPaymentMethodRequestException(
+                    "La vidéo est requise");
+        }
+        if (video.getSize() > MAX_TUTORIAL_VIDEO_SIZE_BYTES) {
+            throw new PaymentMethodException.InvalidPaymentMethodRequestException(
+                    "La vidéo dépasse la taille maximale autorisée (50 Mo)");
+        }
+        String contentType = video.getContentType();
+        if (contentType == null || !ALLOWED_TUTORIAL_VIDEO_CONTENT_TYPES.contains(contentType)) {
+            throw new PaymentMethodException.InvalidPaymentMethodRequestException(
+                    "Format de vidéo non supporté (MP4 uniquement)");
+        }
     }
 
     private String validateAndNormalizeCode(String code) {

@@ -6,7 +6,7 @@ final class PaymentMethodTable {
 
     static final String PAYMENT_METHOD_COLUMNS =
             "id, code, name_fr, name_en, name_ar, merchant_number, merchant_name, instructions_fr,"
-                    + " instructions_en, instructions_ar, logo_url, enabled, display_order,"
+                    + " instructions_en, instructions_ar, logo_url, tutorial_video_url, enabled, display_order,"
                     + " created_at, updated_at";
 
     // Pour GET /payment-methods (public, voir PaymentMethodController).
@@ -52,5 +52,12 @@ final class PaymentMethodTable {
     // mécanisme S3/local que ServiceCardService.updateImage.
     static final String UPDATE_PAYMENT_METHOD_LOGO =
             "UPDATE payment_method SET logo_url = ?, updated_at = now() WHERE id = ? RETURNING "
+                    + PAYMENT_METHOD_COLUMNS;
+
+    // PATCH/DELETE /admin/payment-methods/{id}/tutorial-video (voir
+    // PaymentMethodService.updateTutorialVideo/removeTutorialVideo) : NULL = pas de vidéo.
+    static final String UPDATE_PAYMENT_METHOD_TUTORIAL_VIDEO =
+            "UPDATE payment_method SET tutorial_video_url = ?, updated_at = now() WHERE id = ?"
+                    + " RETURNING "
                     + PAYMENT_METHOD_COLUMNS;
 }

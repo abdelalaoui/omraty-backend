@@ -1,6 +1,7 @@
 package com.omraty.backend.controller;
 
 import com.omraty.backend.dto.response.PaymentMethodResponse;
+import com.omraty.backend.dto.response.PaymentTutorialResponse;
 import com.omraty.backend.mapper.PaymentMethodMapper;
 import com.omraty.backend.service.PaymentMethodService;
 import java.util.List;
@@ -8,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -41,5 +43,17 @@ public class PaymentMethodController {
                         paymentMethodService.getEnabledPaymentMethods(),
                         acceptLanguage,
                         bpayMethodCode));
+    }
+
+    /**
+     * Vidéo démonstrative du moyen [code] (ex. MOOV), montrée dans l'app entre le choix du moyen et
+     * l'écran du code de paiement. 404 si le moyen est inconnu, désactivé ou sans vidéo : l'app
+     * passe alors directement au code. Public comme GET /payment-methods (voir SecurityConfig).
+     */
+    @GetMapping("/payment-methods/{code}/tutorial")
+    public ResponseEntity<PaymentTutorialResponse> getTutorial(@PathVariable String code) {
+        return ResponseEntity.ok(
+                PaymentMethodMapper.toTutorialResponse(
+                        paymentMethodService.getTutorialOrThrow(code)));
     }
 }

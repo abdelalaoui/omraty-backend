@@ -16,8 +16,11 @@ spring:
     out-of-order: true
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      # 50 Mo pour les vidéos démonstratives des moyens de paiement (voir
+      # PaymentMethodService.MAX_TUTORIAL_VIDEO_SIZE_BYTES) ; les images restent limitées à 5 Mo
+      # par la validation de chaque service (BannerService, PaymentMethodService.validateLogo...).
+      max-file-size: 50MB
+      max-request-size: 50MB
 
 server:
   port: ${SERVER_PORT:8080}

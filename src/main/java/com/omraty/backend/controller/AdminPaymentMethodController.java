@@ -11,6 +11,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,11 +25,11 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * Gestion admin des moyens de paiement manuels (Moov, Bankily, Masrvi, Sedad... voir migration V50,
  * PaymentMethod) : ajouter, modifier (numéro marchand, instructions, logo...), activer ou
- * désactiver un moyen sans redéployer l'app. Pas de DELETE (voir carte "Backend pour le panel
- * admin") : un moyen déjà utilisé par des paiements passés reste identifiable, on le désactive
- * (enabled = false). Réservé aux comptes ROLE_ADMIN (voir SecurityConfig, préfixe /admin/**). La
- * lecture publique filtrée (moyens actifs, résolus par langue) reste sur GET /payment-methods (voir
- * PaymentMethodController).
+ * désactiver un moyen sans redéployer l'app (vidéo démonstrative comprise). Pas de DELETE du moyen
+ * (voir carte "Backend pour le panel admin") : un moyen déjà utilisé par des paiements passés reste
+ * identifiable, on le désactive (enabled = false). Réservé aux comptes ROLE_ADMIN (voir
+ * SecurityConfig, préfixe /admin/**). La lecture publique filtrée (moyens actifs, résolus par
+ * langue) reste sur GET /payment-methods (voir PaymentMethodController).
  */
 @RestController
 @RequestMapping("/admin/payment-methods")
@@ -90,6 +91,20 @@ public class AdminPaymentMethodController {
     public ResponseEntity<AdminPaymentMethodResponse> updateLogo(
             @PathVariable long id, @RequestParam("logo") MultipartFile logo) {
         PaymentMethod paymentMethod = paymentMethodService.updateLogo(id, logo);
+        return ResponseEntity.ok(PaymentMethodMapper.toAdminResponse(paymentMethod));
+    }
+
+    /** Vidéo démonstrative (MP4, 50 Mo max) montrée dans l'app avant le code de paiement. */
+    @PatchMapping(value = "/{id}/tutorial-video", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<AdminPaymentMethodResponse> updateTutorialVideo(
+            @PathVariable long id, @RequestParam("video") MultipartFile video) {
+        PaymentMethod paymentMethod = paymentMethodService.updateTutorialVideo(id, video);
+        return ResponseEntity.ok(PaymentMethodMapper.toAdminResponse(paymentMethod));
+    }
+
+    @DeleteMapping("/{id}/tutorial-video")
+    public ResponseEntity<AdminPaymentMethodResponse> removeTutorialVideo(@PathVariable long id) {
+        PaymentMethod paymentMethod = paymentMethodService.removeTutorialVideo(id);
         return ResponseEntity.ok(PaymentMethodMapper.toAdminResponse(paymentMethod));
     }
 }

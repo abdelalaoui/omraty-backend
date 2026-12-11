@@ -86,7 +86,10 @@ public class SecurityConfig {
                                                 // Bankily...), nécessaire avant même la connexion
                                                 // pour afficher l'écran de paiement (voir
                                                 // PaymentMethodController).
-                                                "/payment-methods")
+                                                "/payment-methods",
+                                                // Vidéo démonstrative du moyen choisi (voir
+                                                // PaymentMethodController.getTutorial).
+                                                "/payment-methods/*/tutorial")
                                         .permitAll()
                                         .requestMatchers("/admin/**")
                                         .hasRole("ADMIN")
