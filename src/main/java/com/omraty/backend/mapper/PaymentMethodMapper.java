@@ -89,6 +89,7 @@ public final class PaymentMethodMapper {
                 paymentMethod.instructionsAr(),
                 paymentMethod.logoUrl(),
                 paymentMethod.tutorialVideoUrl(),
+                paymentMethod.tutorialMinWatchSeconds(),
                 paymentMethod.enabled(),
                 paymentMethod.displayOrder(),
                 paymentMethod.createdAt(),
@@ -97,7 +98,11 @@ public final class PaymentMethodMapper {
 
     public static PaymentTutorialResponse toTutorialResponse(PaymentMethod paymentMethod) {
         return new PaymentTutorialResponse(
-                paymentMethod.code(), paymentMethod.tutorialVideoUrl(), null, true);
+                paymentMethod.code(),
+                paymentMethod.tutorialVideoUrl(),
+                null,
+                true,
+                paymentMethod.tutorialMinWatchSeconds());
     }
 
     public static List<AdminPaymentMethodResponse> toAdminResponseList(

@@ -83,7 +83,8 @@ public class AdminPaymentMethodController {
                         request.instructionsEn(),
                         request.instructionsAr(),
                         request.enabled(),
-                        request.displayOrder());
+                        request.displayOrder(),
+                        request.tutorialMinWatchSeconds());
         return ResponseEntity.ok(PaymentMethodMapper.toAdminResponse(paymentMethod));
     }
 

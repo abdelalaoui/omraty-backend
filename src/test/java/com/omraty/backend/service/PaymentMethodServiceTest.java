@@ -47,6 +47,7 @@ class PaymentMethodServiceTest {
                 null,
                 null,
                 null,
+                10,
                 enabled,
                 1,
                 LocalDateTime.now(),
@@ -181,7 +182,18 @@ class PaymentMethodServiceTest {
     @Test
     void updatePaymentMethod_whenNotFound_throwsException() {
         when(paymentMethodRepository.update(
-                        1L, "Moov Money", null, null, null, null, null, null, null, null, null))
+                        1L,
+                        "Moov Money",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(
@@ -198,6 +210,7 @@ class PaymentMethodServiceTest {
                                                 null,
                                                 null,
                                                 null,
+                                                null,
                                                 null))
                 .isInstanceOf(PaymentMethodException.PaymentMethodNotFoundException.class);
     }
@@ -206,13 +219,14 @@ class PaymentMethodServiceTest {
     void updatePaymentMethod_onlyChangesProvidedFields() {
         PaymentMethod updated = method("MOOV", false);
         when(paymentMethodRepository.update(
-                        1L, null, null, null, null, null, null, null, null, false, null))
+                        1L, null, null, null, null, null, null, null, null, false, null, null))
                 .thenReturn(Optional.of(updated));
 
         PaymentMethod result =
                 paymentMethodService()
                         .updatePaymentMethod(
-                                1L, null, null, null, null, null, null, null, null, false, null);
+                                1L, null, null, null, null, null, null, null, null, false, null,
+                                null);
 
         assertThat(result).isEqualTo(updated);
     }
@@ -356,9 +370,47 @@ class PaymentMethodServiceTest {
                 m.instructionsAr(),
                 m.logoUrl(),
                 videoUrl,
+                m.tutorialMinWatchSeconds(),
                 m.enabled(),
                 m.displayOrder(),
                 m.createdAt(),
                 m.updatedAt());
+    }
+
+    @Test
+    void updatePaymentMethod_withNegativeMinWatchSeconds_throwsException() {
+        assertThatThrownBy(
+                        () ->
+                                paymentMethodService()
+                                        .updatePaymentMethod(
+                                                1L, null, null, null, null, null, null, null, null,
+                                                null, null, -1))
+                .isInstanceOf(PaymentMethodException.InvalidPaymentMethodRequestException.class);
+    }
+
+    @Test
+    void updatePaymentMethod_withTooLongMinWatchSeconds_throwsException() {
+        assertThatThrownBy(
+                        () ->
+                                paymentMethodService()
+                                        .updatePaymentMethod(
+                                                1L, null, null, null, null, null, null, null, null,
+                                                null, null, 301))
+                .isInstanceOf(PaymentMethodException.InvalidPaymentMethodRequestException.class);
+    }
+
+    @Test
+    void updatePaymentMethod_withMinWatchSeconds_passesItToRepository() {
+        PaymentMethod updated = method("MOOV", true);
+        when(paymentMethodRepository.update(
+                        1L, null, null, null, null, null, null, null, null, null, null, 15))
+                .thenReturn(Optional.of(updated));
+
+        assertThat(
+                        paymentMethodService()
+                                .updatePaymentMethod(
+                                        1L, null, null, null, null, null, null, null, null, null,
+                                        null, 15))
+                .isEqualTo(updated);
     }
 }

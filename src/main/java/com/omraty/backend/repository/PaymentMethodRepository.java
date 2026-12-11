@@ -26,6 +26,7 @@ public class PaymentMethodRepository {
                             rs.getString("instructions_ar"),
                             rs.getString("logo_url"),
                             rs.getString("tutorial_video_url"),
+                            rs.getInt("tutorial_min_watch_seconds"),
                             rs.getBoolean("enabled"),
                             rs.getInt("display_order"),
                             rs.getObject("created_at", LocalDateTime.class),
@@ -108,7 +109,8 @@ public class PaymentMethodRepository {
             String instructionsEn,
             String instructionsAr,
             Boolean enabled,
-            Integer displayOrder) {
+            Integer displayOrder,
+            Integer tutorialMinWatchSeconds) {
         return jdbcTemplate
                 .query(
                         PaymentMethodTable.UPDATE_PAYMENT_METHOD,
@@ -123,6 +125,7 @@ public class PaymentMethodRepository {
                         instructionsAr,
                         enabled,
                         displayOrder,
+                        tutorialMinWatchSeconds,
                         id)
                 .stream()
                 .findFirst();
