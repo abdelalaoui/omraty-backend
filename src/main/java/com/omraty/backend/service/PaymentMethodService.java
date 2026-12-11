@@ -36,6 +36,7 @@ public class PaymentMethodService {
     private static final String TUTORIAL_VIDEO_SUBDIR = "payment-method";
     static final long MAX_TUTORIAL_VIDEO_SIZE_BYTES = 50L * 1024 * 1024;
     private static final Set<String> ALLOWED_TUTORIAL_VIDEO_CONTENT_TYPES = Set.of("video/mp4");
+    static final int MAX_TUTORIAL_MIN_WATCH_SECONDS = 300;
 
     private final PaymentMethodRepository paymentMethodRepository;
     private final FileStorageService fileStorageService;
@@ -138,9 +139,11 @@ public class PaymentMethodService {
 
     /**
      * Met à jour un moyen de paiement existant. Tous les champs sont optionnels : seuls ceux
-     * fournis (non null) sont modifiés — ex. juste basculer enabled sans toucher au reste. code
-     * n'est pas modifiable (absent de la liste, voir carte "Backend pour le panel admin") ; le logo
-     * se change via {@link #updateLogo}.
+     * fournis (non null) sont modifiés — ex. juste basculer enabled sans toucher au reste.
+     * tutorialMinWatchSeconds : secondes de vidéo démonstrative à regarder avant de pouvoir la
+     * passer dans l'app (0 à MAX_TUTORIAL_MIN_WATCH_SECONDS). code n'est pas modifiable (absent de
+     * la liste, voir carte "Backend pour le panel admin") ; le logo se change via {@link
+     * #updateLogo}.
      */
     public PaymentMethod updatePaymentMethod(
             long id,
@@ -153,7 +156,16 @@ public class PaymentMethodService {
             String instructionsEn,
             String instructionsAr,
             Boolean enabled,
-            Integer displayOrder) {
+            Integer displayOrder,
+            Integer tutorialMinWatchSeconds) {
+        if (tutorialMinWatchSeconds != null
+                && (tutorialMinWatchSeconds < 0
+                        || tutorialMinWatchSeconds > MAX_TUTORIAL_MIN_WATCH_SECONDS)) {
+            throw new PaymentMethodException.InvalidPaymentMethodRequestException(
+                    "Le temps de visionnage minimum doit être entre 0 et "
+                            + MAX_TUTORIAL_MIN_WATCH_SECONDS
+                            + " secondes");
+        }
         if (nameFr != null) {
             validateRequired(nameFr, "nameFr", MAX_NAME_LENGTH);
         }
@@ -175,7 +187,8 @@ public class PaymentMethodService {
                         instructionsEn,
                         instructionsAr,
                         enabled,
-                        displayOrder)
+                        displayOrder,
+                        tutorialMinWatchSeconds)
                 .orElseThrow(
                         () ->
                                 new PaymentMethodException.PaymentMethodNotFoundException(

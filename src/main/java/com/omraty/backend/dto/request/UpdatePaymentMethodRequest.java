@@ -15,4 +15,5 @@ public record UpdatePaymentMethodRequest(
         String instructionsEn,
         String instructionsAr,
         Boolean enabled,
-        Integer displayOrder) {}
+        Integer displayOrder,
+        Integer tutorialMinWatchSeconds) {}

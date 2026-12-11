@@ -6,7 +6,7 @@ final class PaymentMethodTable {
 
     static final String PAYMENT_METHOD_COLUMNS =
             "id, code, name_fr, name_en, name_ar, merchant_number, merchant_name, instructions_fr,"
-                    + " instructions_en, instructions_ar, logo_url, tutorial_video_url, enabled, display_order,"
+                    + " instructions_en, instructions_ar, logo_url, tutorial_video_url, tutorial_min_watch_seconds, enabled, display_order,"
                     + " created_at, updated_at";
 
     // Pour GET /payment-methods (public, voir PaymentMethodController).
@@ -45,7 +45,8 @@ final class PaymentMethodTable {
                     + " instructions_fr = COALESCE(?, instructions_fr), instructions_en ="
                     + " COALESCE(?, instructions_en), instructions_ar = COALESCE(?,"
                     + " instructions_ar), enabled = COALESCE(?, enabled), display_order ="
-                    + " COALESCE(?, display_order), updated_at = now() WHERE id = ? RETURNING "
+                    + " COALESCE(?, display_order), tutorial_min_watch_seconds = COALESCE(?,"
+                    + " tutorial_min_watch_seconds), updated_at = now() WHERE id = ? RETURNING "
                     + PAYMENT_METHOD_COLUMNS;
 
     // PATCH /admin/payment-methods/{id}/logo (voir PaymentMethodService.updateLogo) : même

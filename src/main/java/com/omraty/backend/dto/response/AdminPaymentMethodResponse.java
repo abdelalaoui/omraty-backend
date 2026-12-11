@@ -20,6 +20,7 @@ public record AdminPaymentMethodResponse(
         String instructionsAr,
         String logoUrl,
         String tutorialVideoUrl,
+        int tutorialMinWatchSeconds,
         boolean enabled,
         int displayOrder,
         LocalDateTime createdAt,
