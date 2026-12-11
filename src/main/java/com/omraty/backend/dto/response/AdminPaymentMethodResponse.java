@@ -19,6 +19,7 @@ public record AdminPaymentMethodResponse(
         String instructionsEn,
         String instructionsAr,
         String logoUrl,
+        String tutorialVideoUrl,
         boolean enabled,
         int displayOrder,
         LocalDateTime createdAt,

@@ -2,6 +2,7 @@ package com.omraty.backend.mapper;
 
 import com.omraty.backend.dto.response.AdminPaymentMethodResponse;
 import com.omraty.backend.dto.response.PaymentMethodResponse;
+import com.omraty.backend.dto.response.PaymentTutorialResponse;
 import com.omraty.backend.entities.PaymentMethod;
 import java.util.List;
 
@@ -87,10 +88,16 @@ public final class PaymentMethodMapper {
                 paymentMethod.instructionsEn(),
                 paymentMethod.instructionsAr(),
                 paymentMethod.logoUrl(),
+                paymentMethod.tutorialVideoUrl(),
                 paymentMethod.enabled(),
                 paymentMethod.displayOrder(),
                 paymentMethod.createdAt(),
                 paymentMethod.updatedAt());
+    }
+
+    public static PaymentTutorialResponse toTutorialResponse(PaymentMethod paymentMethod) {
+        return new PaymentTutorialResponse(
+                paymentMethod.code(), paymentMethod.tutorialVideoUrl(), null, true);
     }
 
     public static List<AdminPaymentMethodResponse> toAdminResponseList(

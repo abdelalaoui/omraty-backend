@@ -25,6 +25,7 @@ public class PaymentMethodRepository {
                             rs.getString("instructions_en"),
                             rs.getString("instructions_ar"),
                             rs.getString("logo_url"),
+                            rs.getString("tutorial_video_url"),
                             rs.getBoolean("enabled"),
                             rs.getInt("display_order"),
                             rs.getObject("created_at", LocalDateTime.class),
@@ -133,6 +134,18 @@ public class PaymentMethodRepository {
                         PaymentMethodTable.UPDATE_PAYMENT_METHOD_LOGO,
                         PAYMENT_METHOD_ROW_MAPPER,
                         logoUrl,
+                        id)
+                .stream()
+                .findFirst();
+    }
+
+    /** tutorialVideoUrl null = suppression de la vidéo. */
+    public Optional<PaymentMethod> updateTutorialVideo(long id, String tutorialVideoUrl) {
+        return jdbcTemplate
+                .query(
+                        PaymentMethodTable.UPDATE_PAYMENT_METHOD_TUTORIAL_VIDEO,
+                        PAYMENT_METHOD_ROW_MAPPER,
+                        tutorialVideoUrl,
                         id)
                 .stream()
                 .findFirst();

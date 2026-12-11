@@ -24,7 +24,10 @@ public class PaymentMethodException extends RuntimeException {
         }
     }
 
-    /** PATCH /admin/payment-methods/{id}[/logo] demandé pour un id inexistant. */
+    /**
+     * PATCH /admin/payment-methods/{id}[/logo|/tutorial-video] demandé pour un id inexistant, ou
+     * GET /payment-methods/{code}/tutorial sans moyen actif ni vidéo pour ce code.
+     */
     public static class PaymentMethodNotFoundException extends PaymentMethodException {
         public PaymentMethodNotFoundException(String message) {
             super(message);
