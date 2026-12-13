@@ -235,6 +235,47 @@ class RoomServiceTest {
     }
 
     @Test
+    void reserveOfferBed_withHotelOption_opensARoomOfThatOptionOnly() {
+        OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
+        when(hotelOptionService.resolveForBooking(1L, 7L)).thenReturn(Optional.empty());
+        when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
+        when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(3);
+        when(offerFormulaService.resolvePrice(1L, 1L, OfferFormulaAction.SHARED_BED, 5, 7L))
+                .thenReturn(new BigDecimal("115000"));
+        // Aucune chambre ouverte pour l'option 7 (celles des autres options ne comptent pas).
+        when(roomRepository.findOpenRoomForUpdate(1L, 5, 7L)).thenReturn(Optional.empty());
+        Room newRoom = new Room(20L, 5, 1L, 5, 0, null, LocalDateTime.now());
+        when(roomRepository.insert(5, 1L, 5, 0, null, 7L)).thenReturn(newRoom);
+        Bed freeBed = new Bed(200L, 1, false, 20L, null, null);
+        when(bedRepository.findFirstUnreservedBedForUpdate(20L)).thenReturn(Optional.of(freeBed));
+        when(bedRepository.markReserved(200L, USER_ID))
+                .thenReturn(new Bed(200L, 1, true, 20L, USER_ID, LocalDateTime.now()));
+        when(bookingPaymentService.createOfferPaymentPlan(
+                        200L, new BigDecimal("115000"), pkg, USER_ID, "MOOV"))
+                .thenReturn(PAYMENT_STUB);
+        when(bookingPaymentService.attachAcceptedTerms(PAYMENT_STUB, null, null, null))
+                .thenReturn(PAYMENT_STUB);
+
+        roomService().reserveOfferBed(1L, USER_ID, "MOOV", null, null, null, 1L, 7L);
+
+        verify(roomRepository, never()).findOpenRoomForUpdate(1L, 5);
+        verify(bedRepository).insertBedsForRoom(20L, 5);
+        verify(bedRepository).markReserved(200L, USER_ID);
+    }
+
+    @Test
+    void getRoomsWithBeds_withHotelOption_listsOnlyTheRoomsOfThatOption() {
+        when(packageRepository.findById(1L))
+                .thenReturn(Optional.of(new OmraPackage(1L, "Omra Test", 40, null, null)));
+        Room optionRoom = new Room(20L, 5, 1L, 5, 2, null, LocalDateTime.now());
+        when(roomRepository.findByPackageAndType(1L, 5, 7L)).thenReturn(List.of(optionRoom));
+        when(bedRepository.findByRoomIds(List.of(20L))).thenReturn(List.of());
+
+        assertThat(roomService().getRoomsWithBeds(5, 1L, 7L)).hasSize(1);
+        verify(roomRepository, never()).findByPackageAndType(1L, 5);
+    }
+
+    @Test
     void reserveOfferBed_whenNoOpenRoom_opensNewRoomWithFreshBedsThenReservesInIt() {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
@@ -402,7 +443,7 @@ class RoomServiceTest {
         when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1, 7L))
                 .thenReturn(new BigDecimal("95000"));
         Room privateRoom = new Room(30L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now());
-        when(roomRepository.insert(1, 1L, 1, 1, USER_ID)).thenReturn(privateRoom);
+        when(roomRepository.insert(1, 1L, 1, 1, USER_ID, 7L)).thenReturn(privateRoom);
         when(bookingPaymentService.createOfferRoomPaymentPlan(
                         30L, new BigDecimal("95000"), pkg, USER_ID, "MOOV"))
                 .thenReturn(PAYMENT_STUB);

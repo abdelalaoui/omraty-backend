@@ -7,18 +7,21 @@ final class RoomTable {
     static final String ROOM_COLUMNS =
             "id, type, package_id, total_capacity, reserved_count, user_id, created_at";
 
-    // La chambre ouverte la plus récente (pas encore pleine) pour ce package et ce type : au plus
-    // une seule à la fois, la précédente étant définitivement close dès qu'elle est pleine.
+    // La chambre ouverte la plus récente (pas encore pleine) pour ce package, ce type et cette
+    // option d'hôtels (NULL = hors option, voir migration V75) : au plus une seule à la fois, la
+    // précédente étant définitivement close dès qu'elle est pleine.
     static final String SELECT_OPEN_ROOM_FOR_UPDATE =
             "SELECT "
                     + ROOM_COLUMNS
                     + " FROM room WHERE package_id = ? AND type = ? AND reserved_count <"
-                    + " total_capacity ORDER BY id DESC LIMIT 1 FOR UPDATE";
+                    + " total_capacity AND hotel_option_id IS NOT DISTINCT FROM ?::bigint"
+                    + " ORDER BY id DESC LIMIT 1 FOR UPDATE";
 
     static final String SELECT_ROOMS_BY_PACKAGE_AND_TYPE =
             "SELECT "
                     + ROOM_COLUMNS
-                    + " FROM room WHERE package_id = ? AND type = ? ORDER BY id ASC";
+                    + " FROM room WHERE package_id = ? AND type = ? AND hotel_option_id IS NOT"
+                    + " DISTINCT FROM ?::bigint ORDER BY id ASC";
 
     static final String SELECT_ROOMS_BY_IDS =
             "SELECT " + ROOM_COLUMNS + " FROM room WHERE id = ANY (?)";
@@ -51,8 +54,8 @@ final class RoomTable {
     // RoomService.openNewSharedRoom). created_at prend le défaut (now()) : coïncide avec l'achat
     // pour les types 2/3.
     static final String INSERT_ROOM =
-            "INSERT INTO room (type, package_id, total_capacity, reserved_count, user_id) VALUES"
-                    + " (?, ?, ?, ?, ?) RETURNING "
+            "INSERT INTO room (type, package_id, total_capacity, reserved_count, user_id,"
+                    + " hotel_option_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING "
                     + ROOM_COLUMNS;
 
     static final String INCREMENT_RESERVED_COUNT =

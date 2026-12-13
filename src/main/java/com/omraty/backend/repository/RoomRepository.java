@@ -36,16 +36,37 @@ public class RoomRepository {
      * et ce type, s'il y en a une. À appeler dans la même transaction que le verrou sur le package.
      */
     public Optional<Room> findOpenRoomForUpdate(long packageId, int type) {
+        return findOpenRoomForUpdate(packageId, type, null);
+    }
+
+    /**
+     * Comme ci-dessus, parmi les chambres de l'option d'hôtels hotelOptionId (null : hors option).
+     */
+    public Optional<Room> findOpenRoomForUpdate(long packageId, int type, Long hotelOptionId) {
         return jdbcTemplate
-                .query(RoomTable.SELECT_OPEN_ROOM_FOR_UPDATE, ROOM_ROW_MAPPER, packageId, type)
+                .query(
+                        RoomTable.SELECT_OPEN_ROOM_FOR_UPDATE,
+                        ROOM_ROW_MAPPER,
+                        packageId,
+                        type,
+                        hotelOptionId)
                 .stream()
                 .findFirst();
     }
 
     /** Toutes les chambres d'un package pour un type donné, pour l'état des lits (GET). */
     public List<Room> findByPackageAndType(long packageId, int type) {
+        return findByPackageAndType(packageId, type, null);
+    }
+
+    /** Comme ci-dessus, pour l'option d'hôtels hotelOptionId (null : chambres hors option). */
+    public List<Room> findByPackageAndType(long packageId, int type, Long hotelOptionId) {
         return jdbcTemplate.query(
-                RoomTable.SELECT_ROOMS_BY_PACKAGE_AND_TYPE, ROOM_ROW_MAPPER, packageId, type);
+                RoomTable.SELECT_ROOMS_BY_PACKAGE_AND_TYPE,
+                ROOM_ROW_MAPPER,
+                packageId,
+                type,
+                hotelOptionId);
     }
 
     /** Chambres identifiées par ces ids, pour joindre le package d'un lit réservé (GET achats). */
@@ -101,6 +122,17 @@ public class RoomRepository {
      */
     public Room insert(
             int type, long packageId, int totalCapacity, int reservedCount, UUID userId) {
+        return insert(type, packageId, totalCapacity, reservedCount, userId, null);
+    }
+
+    /** Comme ci-dessus, rattachée à l'option d'hôtels hotelOptionId (null : hors option). */
+    public Room insert(
+            int type,
+            long packageId,
+            int totalCapacity,
+            int reservedCount,
+            UUID userId,
+            Long hotelOptionId) {
         return jdbcTemplate
                 .query(
                         RoomTable.INSERT_ROOM,
@@ -109,7 +141,8 @@ public class RoomRepository {
                         packageId,
                         totalCapacity,
                         reservedCount,
-                        userId)
+                        userId,
+                        hotelOptionId)
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Échec de la création de la chambre"));

@@ -66,9 +66,14 @@ public class RoomController {
 
     @GetMapping("/rooms/{type}/beds")
     public ResponseEntity<List<RoomBedsResponse>> getBeds(
-            @PathVariable int type, @RequestParam long packageId) {
+            @PathVariable int type,
+            @RequestParam long packageId,
+            // Offre : chambres de l'option d'hôtels choisie (voir migration V75). Absent : hors
+            // option.
+            @RequestParam(required = false) Long hotelOptionId) {
         return ResponseEntity.ok(
-                RoomMapper.toBedsResponseList(roomService.getRoomsWithBeds(type, packageId)));
+                RoomMapper.toBedsResponseList(
+                        roomService.getRoomsWithBeds(type, packageId, hotelOptionId)));
     }
 
     /**
@@ -78,7 +83,8 @@ public class RoomController {
     @PostMapping("/rooms/{type}/open")
     public ResponseEntity<RoomBedsResponse> openSharedRoom(
             @PathVariable int type, @Valid @RequestBody OpenRoomRequest request) {
-        RoomWithBeds roomWithBeds = roomService.openSharedRoom(type, request.packageId());
+        RoomWithBeds roomWithBeds =
+                roomService.openSharedRoom(type, request.packageId(), request.hotelOptionId());
         return ResponseEntity.ok(RoomMapper.toBedsResponse(roomWithBeds));
     }
 
