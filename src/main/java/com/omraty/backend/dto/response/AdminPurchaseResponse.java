@@ -24,7 +24,10 @@ public record AdminPurchaseResponse(
         Integer bedNumber,
         PurchasePaymentResponse payment,
         AdminBookingPartyResponse party,
-        CustomOfferInfo customOffer) {
+        CustomOfferInfo customOffer,
+        // Hôtels choisis pour une réservation de l'offre (« Médine — La Mecque », voir
+        // HotelOptionService) ; null sans option.
+        String hotelOption) {
 
     /** Libellé et description de la proposition, comme saisis par l'admin. */
     public record CustomOfferInfo(long id, String title, String description) {}

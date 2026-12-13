@@ -130,7 +130,8 @@ public class RoomController {
                                 request.acceptedTermsVersion(),
                                 request.acceptedTermIds(),
                                 acceptLanguage,
-                                request.formulaId())
+                                request.formulaId(),
+                                request.hotelOptionId())
                         : roomService.reserveOfferBed(
                                 request.packageId(),
                                 userId,
@@ -138,7 +139,8 @@ public class RoomController {
                                 request.acceptedTermsVersion(),
                                 request.acceptedTermIds(),
                                 acceptLanguage,
-                                request.formulaId());
+                                request.formulaId(),
+                                request.hotelOptionId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.toCreationResponse(payment, acceptLanguage));
     }
@@ -161,7 +163,8 @@ public class RoomController {
                         request.acceptedTermsVersion(),
                         request.acceptedTermIds(),
                         acceptLanguage,
-                        request.formulaId());
+                        request.formulaId(),
+                        request.hotelOptionId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.toCreationResponse(payment, acceptLanguage));
     }
@@ -196,7 +199,8 @@ public class RoomController {
                         request.paymentMethod(),
                         request.acceptedTermsVersion(),
                         request.acceptedTermIds(),
-                        acceptLanguage);
+                        acceptLanguage,
+                        request.hotelOptionId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.toCreationResponse(payment, acceptLanguage));
     }

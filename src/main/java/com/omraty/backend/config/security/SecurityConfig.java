@@ -77,6 +77,9 @@ public class SecurityConfig {
                                                 // OfferFormulaService), consultables sans compte
                                                 // comme les packages promo.
                                                 "/promo-packages/*/formulas",
+                                                // Options d'hôtels d'un départ (voir
+                                                // HotelOptionController), comme les cartes.
+                                                "/promo-packages/*/hotel-options",
                                                 "/rooms/*/beds",
                                                 // Conditions à cocher avant de réserver, affichées
                                                 // avant même la connexion (voir
