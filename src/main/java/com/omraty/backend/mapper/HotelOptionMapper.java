@@ -15,8 +15,7 @@ public final class HotelOptionMapper {
                 view.option().id(),
                 HotelMapper.toResponse(view.medinaHotel()),
                 HotelMapper.toResponse(view.meccaHotel()),
-                view.option().supplement(),
-                view.startingPrice());
+                view.option().startingPrice());
     }
 
     public static List<HotelOptionResponse> toResponseList(List<HotelOptionView> views) {
@@ -29,7 +28,7 @@ public final class HotelOptionMapper {
                 option.packageId(),
                 option.medinaHotelId(),
                 option.meccaHotelId(),
-                option.supplement(),
+                option.startingPrice(),
                 option.enabled(),
                 option.displayOrder(),
                 option.createdAt(),

@@ -8,7 +8,7 @@ public record CreateHotelOptionRequest(
         @NotNull(message = "Le départ est requis") Long packageId,
         @NotNull(message = "L'hôtel de Médine est requis") Long medinaHotelId,
         @NotNull(message = "L'hôtel de La Mecque est requis") Long meccaHotelId,
-        // Optionnels : 0, active et ordre 0 par défaut.
-        BigDecimal supplement,
+        // Optionnels : sans prix affiché, active et ordre 0 par défaut.
+        BigDecimal startingPrice,
         Boolean enabled,
         Integer displayOrder) {}

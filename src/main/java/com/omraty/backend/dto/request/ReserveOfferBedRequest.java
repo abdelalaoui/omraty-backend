@@ -27,5 +27,5 @@ public record ReserveOfferBedRequest(
         // 5 » par défaut.
         Long formulaId,
         // Optionnel : option d'hôtels choisie sur l'écran des hôtels (voir HotelOptionService),
-        // dont le supplément est ajouté au prix. Absent (app antérieures) : sans option.
+        // enregistrée avec la réservation (sans effet sur le prix). Absent : sans option.
         Long hotelOptionId) {}

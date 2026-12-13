@@ -335,9 +335,9 @@ public class RoomService {
     }
 
     /**
-     * Comme ci-dessus, avec l'option d'hôtels choisie (voir HotelOptionService) : son supplément
-     * est ajouté au prix du lit et l'option est enregistrée avec la réservation. hotelOptionId null
-     * : pas d'option, prix inchangé (app antérieures à l'écran des hôtels).
+     * Comme ci-dessus, avec l'option d'hôtels choisie (voir HotelOptionService), enregistrée avec
+     * la réservation (sans effet sur le prix). hotelOptionId null : pas d'option (app antérieures à
+     * l'écran des hôtels).
      */
     @Transactional
     public BookingPayment reserveOfferBed(
@@ -352,18 +352,13 @@ public class RoomService {
         Optional<ResolvedHotelOption> hotel =
                 hotelOptionService.resolveForBooking(packageId, hotelOptionId);
         ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, formulaId);
-        ReservedBedContext priced =
-                new ReservedBedContext(
-                        ctx.bedId(),
-                        ctx.price().add(HotelOptionService.supplementFor(hotel, 1)),
-                        ctx.pkg());
         BookingPayment payment =
                 bookingPaymentService.attachAcceptedTerms(
-                        createOfferBedPaymentPlan(priced, userId, paymentMethodCode),
+                        createOfferBedPaymentPlan(ctx, userId, paymentMethodCode),
                         acceptedTermsVersion,
                         acceptedTermIds,
                         acceptLanguage);
-        hotelOptionService.attachToPayment(payment.id(), hotel, 1);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         return payment;
     }
 
@@ -448,8 +443,8 @@ public class RoomService {
     }
 
     /**
-     * Comme ci-dessus, avec l'option d'hôtels choisie : supplément ajouté pour chaque lit (une
-     * personne par lit), option enregistrée avec la réservation (voir HotelOptionService).
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
      */
     @Transactional
     public BookingPayment reserveOfferBeds(
@@ -484,12 +479,11 @@ public class RoomService {
         BookingPayment payment =
                 bookingPaymentService.createOfferBedGroupPaymentPlan(
                         bedIds,
-                        price.multiply(BigDecimal.valueOf(bedCount))
-                                .add(HotelOptionService.supplementFor(hotel, bedCount)),
+                        price.multiply(BigDecimal.valueOf(bedCount)),
                         pkg,
                         userId,
                         paymentMethodCode);
-        hotelOptionService.attachToPayment(payment.id(), hotel, bedCount);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         return bookingPaymentService.attachAcceptedTerms(
                 payment, acceptedTermsVersion, acceptedTermIds, acceptLanguage);
     }
@@ -527,8 +521,8 @@ public class RoomService {
     }
 
     /**
-     * Comme ci-dessus, avec l'option d'hôtels choisie : supplément d'une personne ajouté, option
-     * enregistrée avec la réservation (voir HotelOptionService).
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
      */
     @Transactional
     public BookingPayment reserveOfferPrivateRoom(
@@ -552,12 +546,8 @@ public class RoomService {
                         PRIVATE_ROOM_TYPE, packageId, PRIVATE_ROOM_TYPE, PRIVATE_ROOM_TYPE, userId);
         BookingPayment payment =
                 bookingPaymentService.createOfferRoomPaymentPlan(
-                        room.id(),
-                        price.add(HotelOptionService.supplementFor(hotel, PRIVATE_ROOM_TYPE)),
-                        pkg,
-                        userId,
-                        paymentMethodCode);
-        hotelOptionService.attachToPayment(payment.id(), hotel, PRIVATE_ROOM_TYPE);
+                        room.id(), price, pkg, userId, paymentMethodCode);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         return bookingPaymentService.attachAcceptedTerms(
                 payment, acceptedTermsVersion, acceptedTermIds, acceptLanguage);
     }
@@ -918,8 +908,8 @@ public class RoomService {
     }
 
     /**
-     * Comme ci-dessus, avec l'option d'hôtels choisie : supplément ajouté pour chaque place de la
-     * composition, option enregistrée avec la réservation (voir HotelOptionService).
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
      */
     @Transactional
     public BookingPayment reserveOfferFamily(
@@ -971,7 +961,6 @@ public class RoomService {
             total = total.add(priced.get(i).price().multiply(BigDecimal.valueOf(quantity)));
         }
         packageCapacityService.ensureCapacityAvailable(pkg, packageId, seats);
-        total = total.add(HotelOptionService.supplementFor(hotel, seats));
 
         List<Long> roomIds = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
@@ -991,7 +980,7 @@ public class RoomService {
         BookingPayment payment =
                 bookingPaymentService.createOfferFamilyGroupPaymentPlan(
                         roomIds, bedIds, total, pkg, userId, paymentMethodCode);
-        hotelOptionService.attachToPayment(payment.id(), hotel, seats);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         if (hasMembers) {
             familyMemberService.addMembersForPayment(
                     userId, payment.id(), memberNnis, memberPhotos);

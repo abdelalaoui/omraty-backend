@@ -22,7 +22,7 @@ public class HotelOptionRepository {
                             rs.getLong("package_id"),
                             rs.getLong("medina_hotel_id"),
                             rs.getLong("mecca_hotel_id"),
-                            rs.getBigDecimal("supplement"),
+                            rs.getBigDecimal("starting_price"),
                             rs.getBoolean("enabled"),
                             rs.getInt("display_order"),
                             rs.getObject("created_at", LocalDateTime.class),
@@ -53,7 +53,7 @@ public class HotelOptionRepository {
             long packageId,
             long medinaHotelId,
             long meccaHotelId,
-            BigDecimal supplement,
+            BigDecimal startingPrice,
             boolean enabled,
             int displayOrder) {
         return jdbcTemplate
@@ -63,7 +63,7 @@ public class HotelOptionRepository {
                         packageId,
                         medinaHotelId,
                         meccaHotelId,
-                        supplement,
+                        startingPrice,
                         enabled,
                         displayOrder)
                 .stream()
@@ -77,7 +77,7 @@ public class HotelOptionRepository {
             Long packageId,
             Long medinaHotelId,
             Long meccaHotelId,
-            BigDecimal supplement,
+            BigDecimal startingPrice,
             Boolean enabled,
             Integer displayOrder) {
         return jdbcTemplate
@@ -87,7 +87,7 @@ public class HotelOptionRepository {
                         packageId,
                         medinaHotelId,
                         meccaHotelId,
-                        supplement,
+                        startingPrice,
                         enabled,
                         displayOrder,
                         id)
@@ -104,17 +104,13 @@ public class HotelOptionRepository {
             long bookingPaymentId,
             long hotelOptionId,
             String medinaHotelName,
-            String meccaHotelName,
-            BigDecimal supplementPerPerson,
-            int persons) {
+            String meccaHotelName) {
         jdbcTemplate.update(
                 HotelOptionTable.INSERT_BOOKING_HOTEL_OPTION,
                 bookingPaymentId,
                 hotelOptionId,
                 medinaHotelName,
-                meccaHotelName,
-                supplementPerPerson,
-                persons);
+                meccaHotelName);
     }
 
     /**

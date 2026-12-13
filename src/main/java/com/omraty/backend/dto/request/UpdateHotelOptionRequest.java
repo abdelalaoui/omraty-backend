@@ -7,6 +7,6 @@ public record UpdateHotelOptionRequest(
         Long packageId,
         Long medinaHotelId,
         Long meccaHotelId,
-        BigDecimal supplement,
+        BigDecimal startingPrice,
         Boolean enabled,
         Integer displayOrder) {}

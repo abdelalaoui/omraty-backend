@@ -2,15 +2,12 @@ package com.omraty.backend.service;
 
 import com.omraty.backend.entities.Hotel;
 import com.omraty.backend.entities.HotelOption;
-import com.omraty.backend.entities.OfferFormula;
 import com.omraty.backend.entities.PromoPackage;
 import com.omraty.backend.entities.enums.HotelCity;
 import com.omraty.backend.exception.HotelOptionException;
 import com.omraty.backend.repository.HotelOptionRepository;
 import com.omraty.backend.repository.HotelRepository;
-import com.omraty.backend.repository.OfferFormulaRepository;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,67 +16,37 @@ import org.springframework.stereotype.Service;
 
 /**
  * Options d'hôtels des départs de l'offre (voir migration V73) : le client choisit, entre les
- * conditions et « خدماتنا », un couple hôtel Médine + hôtel La Mecque. Le supplément de l'option
- * est ajouté par personne au prix des cartes de l'offre (voir RoomService, réservations de
- * l'offre), et l'option choisie est enregistrée avec la réservation.
+ * conditions et « خدماتنا », un couple hôtel Médine + hôtel La Mecque, enregistré avec sa
+ * réservation. Le prix « à partir de » de l'option est indicatif (saisi par l'admin) : le montant
+ * payé reste celui des cartes de l'offre, quelle que soit l'option.
  *
  * <p>Compatibilité : une réservation sans option (app antérieures à l'écran des hôtels, ou départ
- * sans option) reste acceptée, sans supplément.
+ * sans option) reste acceptée.
  */
 @Service
 public class HotelOptionService {
 
-    /** Taille de la chambre partagée : sa carte est au prix d'un lit (une personne). */
-    private static final int SHARED_ROOM_CAPACITY = 5;
-
     /** Option résolue pour une réservation, avec ses deux hôtels. */
     public record ResolvedHotelOption(HotelOption option, Hotel medinaHotel, Hotel meccaHotel) {}
 
-    /** Option affichée dans l'app : ses hôtels et son prix « à partir de » par personne. */
-    public record HotelOptionView(
-            HotelOption option, Hotel medinaHotel, Hotel meccaHotel, BigDecimal startingPrice) {}
+    /** Option affichée dans l'app, avec ses deux hôtels. */
+    public record HotelOptionView(HotelOption option, Hotel medinaHotel, Hotel meccaHotel) {}
 
     private final HotelOptionRepository hotelOptionRepository;
     private final HotelRepository hotelRepository;
-    private final OfferFormulaRepository offerFormulaRepository;
     private final PromoPackageService promoPackageService;
 
     public HotelOptionService(
             HotelOptionRepository hotelOptionRepository,
             HotelRepository hotelRepository,
-            OfferFormulaRepository offerFormulaRepository,
             PromoPackageService promoPackageService) {
         this.hotelOptionRepository = hotelOptionRepository;
         this.hotelRepository = hotelRepository;
-        this.offerFormulaRepository = offerFormulaRepository;
         this.promoPackageService = promoPackageService;
     }
 
-    /**
-     * Personnes couvertes par le prix d'une carte : un lit pour la chambre partagée de 5, la
-     * chambre entière (sa capacité) pour les chambres de 1/2/3 places (voir migration V66).
-     */
-    public static int personsFor(int capacity) {
-        return capacity == SHARED_ROOM_CAPACITY ? 1 : capacity;
-    }
-
-    /** Supplément total de l'option pour persons personnes (zéro sans option). */
-    public static BigDecimal supplementFor(Optional<ResolvedHotelOption> hotel, int persons) {
-        return hotel.map(
-                        resolved ->
-                                resolved.option()
-                                        .supplement()
-                                        .multiply(BigDecimal.valueOf(persons)))
-                .orElse(BigDecimal.ZERO);
-    }
-
-    /**
-     * Options actives d'un départ pour l'écran des hôtels de l'app, avec leur prix « à partir de »
-     * : la carte la moins chère du départ ramenée à une personne, plus le supplément. Les options
-     * dont un hôtel a disparu sont ignorées.
-     */
+    /** Options actives d'un départ pour l'écran des hôtels de l'app, dans leur ordre. */
     public List<HotelOptionView> getOptionsForPackage(long packageId) {
-        BigDecimal cheapestPerPerson = cheapestPricePerPerson(packageId);
         List<HotelOptionView> views = new ArrayList<>();
         for (HotelOption option : hotelOptionRepository.findEnabledByPackage(packageId)) {
             Optional<Hotel> medina = hotelRepository.findById(option.medinaHotelId());
@@ -87,36 +54,9 @@ public class HotelOptionService {
             if (medina.isEmpty() || mecca.isEmpty()) {
                 continue;
             }
-            views.add(
-                    new HotelOptionView(
-                            option,
-                            medina.get(),
-                            mecca.get(),
-                            cheapestPerPerson == null
-                                    ? null
-                                    : cheapestPerPerson.add(option.supplement())));
+            views.add(new HotelOptionView(option, medina.get(), mecca.get()));
         }
         return views;
-    }
-
-    private BigDecimal cheapestPricePerPerson(long packageId) {
-        Map<Long, BigDecimal> prices = offerFormulaRepository.findPricesByPackage(packageId);
-        BigDecimal cheapest = null;
-        for (OfferFormula formula : offerFormulaRepository.findAll()) {
-            BigDecimal price = prices.get(formula.id());
-            if (!formula.visible() || formula.capacity() == null || price == null) {
-                continue;
-            }
-            BigDecimal perPerson =
-                    price.divide(
-                            BigDecimal.valueOf(personsFor(formula.capacity())),
-                            0,
-                            RoundingMode.HALF_UP);
-            if (cheapest == null || perPerson.compareTo(cheapest) < 0) {
-                cheapest = perPerson;
-            }
-        }
-        return cheapest;
     }
 
     /**
@@ -146,17 +86,14 @@ public class HotelOptionService {
     }
 
     /** Enregistre l'option choisie avec la réservation (rien sans option). */
-    public void attachToPayment(
-            long bookingPaymentId, Optional<ResolvedHotelOption> hotel, int persons) {
+    public void attachToPayment(long bookingPaymentId, Optional<ResolvedHotelOption> hotel) {
         hotel.ifPresent(
                 resolved ->
                         hotelOptionRepository.insertBookingHotelOption(
                                 bookingPaymentId,
                                 resolved.option().id(),
                                 resolved.medinaHotel().name(),
-                                resolved.meccaHotel().name(),
-                                resolved.option().supplement(),
-                                persons));
+                                resolved.meccaHotel().name()));
     }
 
     /** Hôtels choisis par réservation, indexés par id de paiement (liste admin). */
@@ -174,19 +111,19 @@ public class HotelOptionService {
             Long packageId,
             Long medinaHotelId,
             Long meccaHotelId,
-            BigDecimal supplement,
+            BigDecimal startingPrice,
             Boolean enabled,
             Integer displayOrder) {
         if (packageId == null || medinaHotelId == null || meccaHotelId == null) {
             throw new HotelOptionException.InvalidHotelOptionRequestException(
                     "Le départ et les deux hôtels sont requis");
         }
-        validate(packageId, medinaHotelId, meccaHotelId, supplement, displayOrder);
+        validate(packageId, medinaHotelId, meccaHotelId, startingPrice, displayOrder);
         return hotelOptionRepository.insert(
                 packageId,
                 medinaHotelId,
                 meccaHotelId,
-                supplement != null ? supplement : BigDecimal.ZERO,
+                startingPrice,
                 !Boolean.FALSE.equals(enabled),
                 displayOrder != null ? displayOrder : 0);
     }
@@ -197,17 +134,17 @@ public class HotelOptionService {
             Long packageId,
             Long medinaHotelId,
             Long meccaHotelId,
-            BigDecimal supplement,
+            BigDecimal startingPrice,
             Boolean enabled,
             Integer displayOrder) {
-        validate(packageId, medinaHotelId, meccaHotelId, supplement, displayOrder);
+        validate(packageId, medinaHotelId, meccaHotelId, startingPrice, displayOrder);
         return hotelOptionRepository
                 .update(
                         id,
                         packageId,
                         medinaHotelId,
                         meccaHotelId,
-                        supplement,
+                        startingPrice,
                         enabled,
                         displayOrder)
                 .orElseThrow(() -> notFound(id));
@@ -223,7 +160,7 @@ public class HotelOptionService {
             Long packageId,
             Long medinaHotelId,
             Long meccaHotelId,
-            BigDecimal supplement,
+            BigDecimal startingPrice,
             Integer displayOrder) {
         if (packageId != null
                 && promoPackageService.getAllPromoPackages().stream()
@@ -238,9 +175,9 @@ public class HotelOptionService {
         if (meccaHotelId != null) {
             requireHotel(meccaHotelId, HotelCity.MECCA);
         }
-        if (supplement != null && supplement.signum() < 0) {
+        if (startingPrice != null && startingPrice.signum() < 0) {
             throw new HotelOptionException.InvalidHotelOptionRequestException(
-                    "Le supplément ne peut pas être négatif");
+                    "Le prix « à partir de » ne peut pas être négatif");
         }
         if (displayOrder != null && displayOrder < 0) {
             throw new HotelOptionException.InvalidHotelOptionRequestException(

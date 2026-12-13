@@ -49,7 +49,7 @@ public class AdminHotelOptionController {
                                         request.packageId(),
                                         request.medinaHotelId(),
                                         request.meccaHotelId(),
-                                        request.supplement(),
+                                        request.startingPrice(),
                                         request.enabled(),
                                         request.displayOrder())));
     }
@@ -64,7 +64,7 @@ public class AdminHotelOptionController {
                                 request.packageId(),
                                 request.medinaHotelId(),
                                 request.meccaHotelId(),
-                                request.supplement(),
+                                request.startingPrice(),
                                 request.enabled(),
                                 request.displayOrder())));
     }

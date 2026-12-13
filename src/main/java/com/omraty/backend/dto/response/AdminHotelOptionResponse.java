@@ -9,7 +9,7 @@ public record AdminHotelOptionResponse(
         long packageId,
         long medinaHotelId,
         long meccaHotelId,
-        BigDecimal supplement,
+        BigDecimal startingPrice,
         boolean enabled,
         int displayOrder,
         LocalDateTime createdAt,

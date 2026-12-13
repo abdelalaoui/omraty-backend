@@ -6,22 +6,17 @@ import static org.mockito.Mockito.when;
 
 import com.omraty.backend.entities.Hotel;
 import com.omraty.backend.entities.HotelOption;
-import com.omraty.backend.entities.OfferFormula;
 import com.omraty.backend.entities.PromoPackage;
 import com.omraty.backend.entities.enums.HotelCity;
-import com.omraty.backend.entities.enums.OfferFormulaAction;
-import com.omraty.backend.entities.enums.OfferParty;
 import com.omraty.backend.exception.HotelOptionException;
 import com.omraty.backend.repository.HotelOptionRepository;
 import com.omraty.backend.repository.HotelRepository;
-import com.omraty.backend.repository.OfferFormulaRepository;
 import com.omraty.backend.service.HotelOptionService.HotelOptionView;
 import com.omraty.backend.service.HotelOptionService.ResolvedHotelOption;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +28,6 @@ class HotelOptionServiceTest {
 
     @Mock private HotelOptionRepository hotelOptionRepository;
     @Mock private HotelRepository hotelRepository;
-    @Mock private OfferFormulaRepository offerFormulaRepository;
     @Mock private PromoPackageService promoPackageService;
 
     private static final Hotel MEDINA_HOTEL =
@@ -42,29 +36,20 @@ class HotelOptionServiceTest {
             new Hotel(3L, "Palestine", "La Mecque", HotelCity.MECCA, 4, BigDecimal.ONE, "", "", "");
 
     private HotelOptionService service() {
-        return new HotelOptionService(
-                hotelOptionRepository,
-                hotelRepository,
-                offerFormulaRepository,
-                promoPackageService);
+        return new HotelOptionService(hotelOptionRepository, hotelRepository, promoPackageService);
     }
 
-    private static HotelOption option(long packageId, boolean enabled, String supplement) {
+    private static HotelOption option(long packageId, boolean enabled, String startingPrice) {
         return new HotelOption(
                 7L,
                 packageId,
                 2L,
                 3L,
-                new BigDecimal(supplement),
+                new BigDecimal(startingPrice),
                 enabled,
                 0,
                 LocalDateTime.now(),
                 LocalDateTime.now());
-    }
-
-    private static OfferFormula formula(long id, OfferFormulaAction action, int capacity) {
-        return new OfferFormula(
-                id, OfferParty.ALONE, action, capacity, "fr", null, null, 0, true, null);
     }
 
     @Test
@@ -101,37 +86,28 @@ class HotelOptionServiceTest {
     }
 
     @Test
-    void supplementFor_multipliesBySeats() {
-        Optional<ResolvedHotelOption> hotel =
-                Optional.of(new ResolvedHotelOption(option(1L, true, "10000"), null, null));
-
-        assertThat(HotelOptionService.supplementFor(hotel, 3))
-                .isEqualByComparingTo(new BigDecimal("30000"));
-        assertThat(HotelOptionService.supplementFor(Optional.empty(), 3))
-                .isEqualByComparingTo(BigDecimal.ZERO);
-    }
-
-    @Test
-    void getOptionsForPackage_startingPriceIsCheapestPerPersonPlusSupplement() {
-        when(offerFormulaRepository.findPricesByPackage(1L))
-                .thenReturn(
-                        Map.of(
-                                10L, new BigDecimal("105000"), // lit en chambre de 5
-                                11L, new BigDecimal("300000"))); // chambre de 2 : 150 000 / pers.
-        when(offerFormulaRepository.findAll())
-                .thenReturn(
-                        List.of(
-                                formula(10L, OfferFormulaAction.SHARED_BED, 5),
-                                formula(11L, OfferFormulaAction.FAMILY_ROOM, 2)));
+    void getOptionsForPackage_returnsOptionsWithTheirHotelsAndManualPrice() {
         when(hotelOptionRepository.findEnabledByPackage(1L))
-                .thenReturn(List.of(option(1L, true, "10000")));
+                .thenReturn(List.of(option(1L, true, "115000")));
         when(hotelRepository.findById(2L)).thenReturn(Optional.of(MEDINA_HOTEL));
         when(hotelRepository.findById(3L)).thenReturn(Optional.of(MECCA_HOTEL));
 
         List<HotelOptionView> views = service().getOptionsForPackage(1L);
 
         assertThat(views).hasSize(1);
-        assertThat(views.get(0).startingPrice()).isEqualByComparingTo(new BigDecimal("115000"));
+        assertThat(views.get(0).meccaHotel().name()).isEqualTo("Palestine");
+        assertThat(views.get(0).option().startingPrice())
+                .isEqualByComparingTo(new BigDecimal("115000"));
+    }
+
+    @Test
+    void getOptionsForPackage_skipsOptionWhoseHotelWasDeleted() {
+        when(hotelOptionRepository.findEnabledByPackage(1L))
+                .thenReturn(List.of(option(1L, true, "115000")));
+        when(hotelRepository.findById(2L)).thenReturn(Optional.empty());
+        when(hotelRepository.findById(3L)).thenReturn(Optional.of(MECCA_HOTEL));
+
+        assertThat(service().getOptionsForPackage(1L)).isEmpty();
     }
 
     @Test

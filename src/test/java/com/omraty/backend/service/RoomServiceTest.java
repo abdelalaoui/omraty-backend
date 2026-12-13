@@ -380,7 +380,7 @@ class RoomServiceTest {
     }
 
     @Test
-    void reserveOfferPrivateRoom_withHotelOption_addsSupplementAndRecordsTheOption() {
+    void reserveOfferPrivateRoom_withHotelOption_keepsCardPriceAndRecordsTheOption() {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         Optional<ResolvedHotelOption> hotel =
                 Optional.of(
@@ -405,7 +405,7 @@ class RoomServiceTest {
         Room privateRoom = new Room(30L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now());
         when(roomRepository.insert(1, 1L, 1, 1, USER_ID)).thenReturn(privateRoom);
         when(bookingPaymentService.createOfferRoomPaymentPlan(
-                        30L, new BigDecimal("90000"), pkg, USER_ID, "MOOV"))
+                        30L, new BigDecimal("80000"), pkg, USER_ID, "MOOV"))
                 .thenReturn(PAYMENT_STUB);
         when(bookingPaymentService.attachAcceptedTerms(PAYMENT_STUB, null, null, null))
                 .thenReturn(PAYMENT_STUB);
@@ -415,7 +415,7 @@ class RoomServiceTest {
                         .reserveOfferPrivateRoom(1L, USER_ID, "MOOV", null, null, null, null, 7L);
 
         assertThat(result).isEqualTo(PAYMENT_STUB);
-        verify(hotelOptionService).attachToPayment(PAYMENT_STUB.id(), hotel, 1);
+        verify(hotelOptionService).attachToPayment(PAYMENT_STUB.id(), hotel);
     }
 
     @Test
