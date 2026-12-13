@@ -13,4 +13,7 @@ public record ReserveOfferPrivateRoomRequest(
         String acceptedTermsVersion,
         List<Long> acceptedTermIds,
         // Carte « chambre privée » choisie (voir OfferFormulaService) ; absente : la première.
-        Long formulaId) {}
+        Long formulaId,
+        // Optionnel : option d'hôtels choisie sur l'écran des hôtels (voir HotelOptionService),
+        // enregistrée avec la réservation (sans effet sur le prix). Absent : sans option.
+        Long hotelOptionId) {}

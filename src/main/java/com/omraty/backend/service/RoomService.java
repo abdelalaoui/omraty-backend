@@ -15,6 +15,7 @@ import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BedRepository;
 import com.omraty.backend.repository.PackageRepository;
 import com.omraty.backend.repository.RoomRepository;
+import com.omraty.backend.service.HotelOptionService.ResolvedHotelOption;
 import com.omraty.backend.service.OfferFormulaService.PricedOfferFormula;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -69,6 +71,7 @@ public class RoomService {
     private final PromoPackageService promoPackageService;
     private final OfferFormulaService offerFormulaService;
     private final FamilyMemberService familyMemberService;
+    private final HotelOptionService hotelOptionService;
 
     public RoomService(
             RoomRepository roomRepository,
@@ -79,7 +82,8 @@ public class RoomService {
             AuthRepository authRepository,
             PromoPackageService promoPackageService,
             OfferFormulaService offerFormulaService,
-            FamilyMemberService familyMemberService) {
+            FamilyMemberService familyMemberService,
+            HotelOptionService hotelOptionService) {
         this.roomRepository = roomRepository;
         this.bedRepository = bedRepository;
         this.packageRepository = packageRepository;
@@ -89,6 +93,7 @@ public class RoomService {
         this.promoPackageService = promoPackageService;
         this.offerFormulaService = offerFormulaService;
         this.familyMemberService = familyMemberService;
+        this.hotelOptionService = hotelOptionService;
     }
 
     /** État actuel des lits (disponibles/réservés), groupés par chambre, pour un package. */
@@ -318,12 +323,43 @@ public class RoomService {
             List<Long> acceptedTermIds,
             String acceptLanguage,
             Long formulaId) {
-        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, formulaId);
-        return bookingPaymentService.attachAcceptedTerms(
-                createOfferBedPaymentPlan(ctx, userId, paymentMethodCode),
+        return reserveOfferBed(
+                packageId,
+                userId,
+                paymentMethodCode,
                 acceptedTermsVersion,
                 acceptedTermIds,
-                acceptLanguage);
+                acceptLanguage,
+                formulaId,
+                null);
+    }
+
+    /**
+     * Comme ci-dessus, avec l'option d'hôtels choisie (voir HotelOptionService), enregistrée avec
+     * la réservation (sans effet sur le prix). hotelOptionId null : pas d'option (app antérieures à
+     * l'écran des hôtels).
+     */
+    @Transactional
+    public BookingPayment reserveOfferBed(
+            long packageId,
+            UUID userId,
+            String paymentMethodCode,
+            String acceptedTermsVersion,
+            List<Long> acceptedTermIds,
+            String acceptLanguage,
+            Long formulaId,
+            Long hotelOptionId) {
+        Optional<ResolvedHotelOption> hotel =
+                hotelOptionService.resolveForBooking(packageId, hotelOptionId);
+        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, formulaId);
+        BookingPayment payment =
+                bookingPaymentService.attachAcceptedTerms(
+                        createOfferBedPaymentPlan(ctx, userId, paymentMethodCode),
+                        acceptedTermsVersion,
+                        acceptedTermIds,
+                        acceptLanguage);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
+        return payment;
     }
 
     private BookingPayment createOfferBedPaymentPlan(
@@ -394,6 +430,33 @@ public class RoomService {
             List<Long> acceptedTermIds,
             String acceptLanguage,
             Long formulaId) {
+        return reserveOfferBeds(
+                packageId,
+                userId,
+                bedCount,
+                paymentMethodCode,
+                acceptedTermsVersion,
+                acceptedTermIds,
+                acceptLanguage,
+                formulaId,
+                null);
+    }
+
+    /**
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
+     */
+    @Transactional
+    public BookingPayment reserveOfferBeds(
+            long packageId,
+            UUID userId,
+            int bedCount,
+            String paymentMethodCode,
+            String acceptedTermsVersion,
+            List<Long> acceptedTermIds,
+            String acceptLanguage,
+            Long formulaId,
+            Long hotelOptionId) {
         if (bedCount < 1 || bedCount > SHARED_ROOM_TYPE) {
             throw new RoomException.InvalidRoomTypeException(
                     "Le nombre de lits doit être compris entre 1 et "
@@ -404,6 +467,8 @@ public class RoomService {
         }
         OmraPackage pkg = lockPackageOrThrow(packageId);
         packageCapacityService.ensureCapacityAvailable(pkg, packageId, bedCount);
+        Optional<ResolvedHotelOption> hotel =
+                hotelOptionService.resolveForBooking(packageId, hotelOptionId);
         // Prix d'un lit de la carte « chambre famille de 5 » choisie (voir migration V66).
         BigDecimal price =
                 offerFormulaService.resolvePrice(
@@ -418,6 +483,7 @@ public class RoomService {
                         pkg,
                         userId,
                         paymentMethodCode);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         return bookingPaymentService.attachAcceptedTerms(
                 payment, acceptedTermsVersion, acceptedTermIds, acceptLanguage);
     }
@@ -443,6 +509,33 @@ public class RoomService {
             List<Long> acceptedTermIds,
             String acceptLanguage,
             Long formulaId) {
+        return reserveOfferPrivateRoom(
+                packageId,
+                userId,
+                paymentMethodCode,
+                acceptedTermsVersion,
+                acceptedTermIds,
+                acceptLanguage,
+                formulaId,
+                null);
+    }
+
+    /**
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
+     */
+    @Transactional
+    public BookingPayment reserveOfferPrivateRoom(
+            long packageId,
+            UUID userId,
+            String paymentMethodCode,
+            String acceptedTermsVersion,
+            List<Long> acceptedTermIds,
+            String acceptLanguage,
+            Long formulaId,
+            Long hotelOptionId) {
+        Optional<ResolvedHotelOption> hotel =
+                hotelOptionService.resolveForBooking(packageId, hotelOptionId);
         OmraPackage pkg = lockPackageOrThrow(packageId);
         packageCapacityService.ensureCapacityAvailable(pkg, packageId, PRIVATE_ROOM_TYPE);
         BigDecimal price =
@@ -454,6 +547,7 @@ public class RoomService {
         BookingPayment payment =
                 bookingPaymentService.createOfferRoomPaymentPlan(
                         room.id(), price, pkg, userId, paymentMethodCode);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         return bookingPaymentService.attachAcceptedTerms(
                 payment, acceptedTermsVersion, acceptedTermIds, acceptLanguage);
     }
@@ -799,6 +893,37 @@ public class RoomService {
             String acceptedTermsVersion,
             List<Long> acceptedTermIds,
             String acceptLanguage) {
+        return reserveOfferFamily(
+                packageId,
+                userId,
+                items,
+                memberNnis,
+                memberPhotos,
+                includesOwner,
+                paymentMethodCode,
+                acceptedTermsVersion,
+                acceptedTermIds,
+                acceptLanguage,
+                null);
+    }
+
+    /**
+     * Comme ci-dessus, avec l'option d'hôtels choisie, enregistrée avec la réservation (voir
+     * HotelOptionService).
+     */
+    @Transactional
+    public BookingPayment reserveOfferFamily(
+            long packageId,
+            UUID userId,
+            List<FamilyItem> items,
+            List<String> memberNnis,
+            List<MultipartFile> memberPhotos,
+            boolean includesOwner,
+            String paymentMethodCode,
+            String acceptedTermsVersion,
+            List<Long> acceptedTermIds,
+            String acceptLanguage,
+            Long hotelOptionId) {
         boolean hasMembers = memberNnis != null && !memberNnis.isEmpty();
         if (items == null
                 || items.isEmpty()
@@ -813,6 +938,8 @@ public class RoomService {
         if (hasMembers) {
             familyMemberService.validateNnis(userId, memberNnis);
         }
+        Optional<ResolvedHotelOption> hotel =
+                hotelOptionService.resolveForBooking(packageId, hotelOptionId);
         OmraPackage pkg = lockPackageOrThrow(packageId);
         List<PricedOfferFormula> priced =
                 items.stream()
@@ -853,6 +980,7 @@ public class RoomService {
         BookingPayment payment =
                 bookingPaymentService.createOfferFamilyGroupPaymentPlan(
                         roomIds, bedIds, total, pkg, userId, paymentMethodCode);
+        hotelOptionService.attachToPayment(payment.id(), hotel);
         if (hasMembers) {
             familyMemberService.addMembersForPayment(
                     userId, payment.id(), memberNnis, memberPhotos);

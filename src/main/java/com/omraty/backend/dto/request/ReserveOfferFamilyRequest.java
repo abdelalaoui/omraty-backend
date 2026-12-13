@@ -18,7 +18,10 @@ public record ReserveOfferFamilyRequest(
         String acceptedTermsVersion,
         List<Long> acceptedTermIds,
         // Le titulaire voyage aussi (« للعائلة ») ; false pour « أكثر من ذلك ». Absent : true.
-        Boolean includesOwner) {
+        Boolean includesOwner,
+        // Optionnel : option d'hôtels choisie sur l'écran des hôtels (voir HotelOptionService),
+        // enregistrée avec la réservation (sans effet sur le prix). Absent : sans option.
+        Long hotelOptionId) {
 
     public record Item(
             @NotNull(message = "La carte de l'offre est requise") Long formulaId,

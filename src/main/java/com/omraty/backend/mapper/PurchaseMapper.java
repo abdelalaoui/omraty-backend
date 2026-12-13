@@ -11,6 +11,7 @@ import com.omraty.backend.service.UserInstallment;
 import com.omraty.backend.service.UserPurchase;
 import com.omraty.backend.service.UserPurchasePayment;
 import java.util.List;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 public final class PurchaseMapper {
@@ -39,6 +40,14 @@ public final class PurchaseMapper {
      */
     public static AdminPurchaseResponse toAdminResponse(
             AdminPurchase adminPurchase, UnaryOperator<String> photoUrl) {
+        return toAdminResponse(adminPurchase, photoUrl, Map.of());
+    }
+
+    /** hotelLabels : hôtels choisis, indexés par id de paiement (voir HotelOptionService). */
+    public static AdminPurchaseResponse toAdminResponse(
+            AdminPurchase adminPurchase,
+            UnaryOperator<String> photoUrl,
+            Map<Long, String> hotelLabels) {
         UserPurchase purchase = adminPurchase.purchase();
         return new AdminPurchaseResponse(
                 adminPurchase.id(),
@@ -58,13 +67,21 @@ public final class PurchaseMapper {
                         : new AdminPurchaseResponse.CustomOfferInfo(
                                 adminPurchase.customOffer().id(),
                                 adminPurchase.customOffer().title(),
-                                adminPurchase.customOffer().description()));
+                                adminPurchase.customOffer().description()),
+                purchase.payment() == null ? null : hotelLabels.get(purchase.payment().id()));
     }
 
     public static List<AdminPurchaseResponse> toAdminResponseList(
             List<AdminPurchase> adminPurchases, UnaryOperator<String> photoUrl) {
+        return toAdminResponseList(adminPurchases, photoUrl, Map.of());
+    }
+
+    public static List<AdminPurchaseResponse> toAdminResponseList(
+            List<AdminPurchase> adminPurchases,
+            UnaryOperator<String> photoUrl,
+            Map<Long, String> hotelLabels) {
         return adminPurchases.stream()
-                .map(adminPurchase -> toAdminResponse(adminPurchase, photoUrl))
+                .map(adminPurchase -> toAdminResponse(adminPurchase, photoUrl, hotelLabels))
                 .toList();
     }
 

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.omraty.backend.entities.Bed;
 import com.omraty.backend.entities.BookingPayment;
 import com.omraty.backend.entities.FamilyMember;
+import com.omraty.backend.entities.HotelOption;
 import com.omraty.backend.entities.OfferFormula;
 import com.omraty.backend.entities.OmraPackage;
 import com.omraty.backend.entities.Room;
@@ -29,6 +30,7 @@ import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BedRepository;
 import com.omraty.backend.repository.PackageRepository;
 import com.omraty.backend.repository.RoomRepository;
+import com.omraty.backend.service.HotelOptionService.ResolvedHotelOption;
 import com.omraty.backend.service.OfferFormulaService.PricedOfferFormula;
 import com.omraty.backend.service.RoomService.FamilyItem;
 import com.omraty.backend.service.RoomService.RoomGroupItem;
@@ -72,6 +74,7 @@ class RoomServiceTest {
     @Mock private PromoPackageService promoPackageService;
     @Mock private OfferFormulaService offerFormulaService;
     @Mock private FamilyMemberService familyMemberService;
+    @Mock private HotelOptionService hotelOptionService;
 
     private RoomService roomService() {
         return new RoomService(
@@ -83,7 +86,8 @@ class RoomServiceTest {
                 authRepository,
                 promoPackageService,
                 offerFormulaService,
-                familyMemberService);
+                familyMemberService,
+                hotelOptionService);
     }
 
     @Test
@@ -373,6 +377,45 @@ class RoomServiceTest {
 
         assertThat(result).isEqualTo(PAYMENT_STUB);
         verify(bedRepository, never()).insertBedsForRoom(anyLong(), anyInt());
+    }
+
+    @Test
+    void reserveOfferPrivateRoom_withHotelOption_keepsCardPriceAndRecordsTheOption() {
+        OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
+        Optional<ResolvedHotelOption> hotel =
+                Optional.of(
+                        new ResolvedHotelOption(
+                                new HotelOption(
+                                        7L,
+                                        1L,
+                                        2L,
+                                        3L,
+                                        new BigDecimal("10000"),
+                                        true,
+                                        0,
+                                        LocalDateTime.now(),
+                                        LocalDateTime.now()),
+                                null,
+                                null));
+        when(hotelOptionService.resolveForBooking(1L, 7L)).thenReturn(hotel);
+        when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
+        when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(10);
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1))
+                .thenReturn(new BigDecimal("80000"));
+        Room privateRoom = new Room(30L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now());
+        when(roomRepository.insert(1, 1L, 1, 1, USER_ID)).thenReturn(privateRoom);
+        when(bookingPaymentService.createOfferRoomPaymentPlan(
+                        30L, new BigDecimal("80000"), pkg, USER_ID, "MOOV"))
+                .thenReturn(PAYMENT_STUB);
+        when(bookingPaymentService.attachAcceptedTerms(PAYMENT_STUB, null, null, null))
+                .thenReturn(PAYMENT_STUB);
+
+        BookingPayment result =
+                roomService()
+                        .reserveOfferPrivateRoom(1L, USER_ID, "MOOV", null, null, null, null, 7L);
+
+        assertThat(result).isEqualTo(PAYMENT_STUB);
+        verify(hotelOptionService).attachToPayment(PAYMENT_STUB.id(), hotel);
     }
 
     @Test

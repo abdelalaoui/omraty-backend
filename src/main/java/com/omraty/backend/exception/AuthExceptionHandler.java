@@ -148,6 +148,18 @@ public class AuthExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(e.getMessage()));
     }
 
+    @ExceptionHandler(HotelOptionException.InvalidHotelOptionRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidHotelOptionRequest(
+            HotelOptionException.InvalidHotelOptionRequestException e) {
+        return ResponseEntity.badRequest().body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(HotelOptionException.HotelOptionNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleHotelOptionNotFound(
+            HotelOptionException.HotelOptionNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(e.getMessage()));
+    }
+
     @ExceptionHandler(OfferFormulaException.InvalidOfferFormulaRequestException.class)
     public ResponseEntity<ErrorResponse> handleInvalidOfferFormulaRequest(
             OfferFormulaException.InvalidOfferFormulaRequestException e) {

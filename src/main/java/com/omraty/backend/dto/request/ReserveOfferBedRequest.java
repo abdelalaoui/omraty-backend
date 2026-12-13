@@ -25,4 +25,7 @@ public record ReserveOfferBedRequest(
         // Optionnel : carte de l'offre choisie dans « خدماتنا » (voir OfferFormulaService), dont
         // le prix pour ce départ est facturé. Absent (app antérieures) : carte « lit en chambre de
         // 5 » par défaut.
-        Long formulaId) {}
+        Long formulaId,
+        // Optionnel : option d'hôtels choisie sur l'écran des hôtels (voir HotelOptionService),
+        // enregistrée avec la réservation (sans effet sur le prix). Absent : sans option.
+        Long hotelOptionId) {}
