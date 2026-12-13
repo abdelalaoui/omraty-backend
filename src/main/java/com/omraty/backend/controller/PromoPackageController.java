@@ -49,11 +49,14 @@ public class PromoPackageController {
     public ResponseEntity<List<OfferFormulaResponse>> listFormulas(
             @PathVariable long packageId,
             @RequestParam OfferParty party,
+            // Option d'hôtels choisie (voir HotelOptionService) : prix des chambres de cette
+            // option. Absent : prix du départ.
+            @RequestParam(required = false) Long hotelOptionId,
             @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false)
                     String acceptLanguage) {
         return ResponseEntity.ok(
                 OfferFormulaMapper.toResponseList(
-                        offerFormulaService.getFormulasForPackage(packageId, party),
+                        offerFormulaService.getFormulasForPackage(packageId, party, hotelOptionId),
                         acceptLanguage));
     }
 

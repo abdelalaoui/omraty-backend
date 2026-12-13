@@ -191,7 +191,7 @@ class RoomServiceTest {
         assertThatThrownBy(() -> roomService().reserveOfferBed(1L, USER_ID))
                 .isInstanceOf(RoomException.GroupSizeExceededException.class);
 
-        verify(offerFormulaService, never()).resolvePrice(anyLong(), any(), any(), anyInt());
+        verify(offerFormulaService, never()).resolvePrice(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -199,7 +199,7 @@ class RoomServiceTest {
         when(packageRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(new OmraPackage(1L, "Omra Test", 40, null, null)));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(3);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5, null))
                 .thenThrow(
                         new BookingPaymentException.PriceNotConfiguredException(
                                 "L'offre spéciale n'est pas active actuellement"));
@@ -215,7 +215,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(3);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5, null))
                 .thenReturn(new BigDecimal("45000"));
         Room openRoom = new Room(10L, 5, 1L, 5, 3, null, LocalDateTime.now());
         when(roomRepository.findOpenRoomForUpdate(1L, 5)).thenReturn(Optional.of(openRoom));
@@ -239,7 +239,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(5);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.SHARED_BED, 5, null))
                 .thenReturn(new BigDecimal("45000"));
         when(roomRepository.findOpenRoomForUpdate(1L, 5)).thenReturn(Optional.empty());
         Room newRoom = new Room(20L, 5, 1L, 5, 0, null, LocalDateTime.now());
@@ -293,7 +293,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(2);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.FAMILY_ROOM, 5))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.FAMILY_ROOM, 5, null))
                 .thenReturn(new BigDecimal("45000"));
         Room openRoom = new Room(10L, 5, 1L, 5, 2, null, LocalDateTime.now());
         when(roomRepository.findOpenRoomForUpdate(1L, 5)).thenReturn(Optional.of(openRoom));
@@ -322,7 +322,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(4);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.FAMILY_ROOM, 5))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.FAMILY_ROOM, 5, null))
                 .thenReturn(new BigDecimal("45000"));
         Room openRoom = new Room(10L, 5, 1L, 5, 4, null, LocalDateTime.now());
         when(roomRepository.findOpenRoomForUpdate(1L, 5)).thenReturn(Optional.of(openRoom));
@@ -362,7 +362,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(10);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1))
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1, null))
                 .thenReturn(new BigDecimal("80000"));
         Room privateRoom = new Room(30L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now());
         when(roomRepository.insert(1, 1L, 1, 1, USER_ID)).thenReturn(privateRoom);
@@ -380,7 +380,7 @@ class RoomServiceTest {
     }
 
     @Test
-    void reserveOfferPrivateRoom_withHotelOption_keepsCardPriceAndRecordsTheOption() {
+    void reserveOfferPrivateRoom_withHotelOption_chargesTheOptionPriceAndRecordsIt() {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         Optional<ResolvedHotelOption> hotel =
                 Optional.of(
@@ -390,7 +390,6 @@ class RoomServiceTest {
                                         1L,
                                         2L,
                                         3L,
-                                        new BigDecimal("10000"),
                                         true,
                                         0,
                                         LocalDateTime.now(),
@@ -400,12 +399,12 @@ class RoomServiceTest {
         when(hotelOptionService.resolveForBooking(1L, 7L)).thenReturn(hotel);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(10);
-        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1))
-                .thenReturn(new BigDecimal("80000"));
+        when(offerFormulaService.resolvePrice(1L, null, OfferFormulaAction.PRIVATE_ROOM, 1, 7L))
+                .thenReturn(new BigDecimal("95000"));
         Room privateRoom = new Room(30L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now());
         when(roomRepository.insert(1, 1L, 1, 1, USER_ID)).thenReturn(privateRoom);
         when(bookingPaymentService.createOfferRoomPaymentPlan(
-                        30L, new BigDecimal("80000"), pkg, USER_ID, "MOOV"))
+                        30L, new BigDecimal("95000"), pkg, USER_ID, "MOOV"))
                 .thenReturn(PAYMENT_STUB);
         when(bookingPaymentService.attachAcceptedTerms(PAYMENT_STUB, null, null, null))
                 .thenReturn(PAYMENT_STUB);
@@ -453,9 +452,9 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(10);
-        when(offerFormulaService.resolveFamilyFormula(1L, 2L))
+        when(offerFormulaService.resolveFamilyFormula(1L, 2L, null))
                 .thenReturn(new PricedOfferFormula(familyCard(2L, 2), new BigDecimal("150000")));
-        when(offerFormulaService.resolveFamilyFormula(1L, 5L))
+        when(offerFormulaService.resolveFamilyFormula(1L, 5L, null))
                 .thenReturn(new PricedOfferFormula(familyCard(5L, 5), new BigDecimal("115000")));
         when(roomRepository.insert(2, 1L, 2, 2, USER_ID))
                 .thenReturn(new Room(40L, 2, 1L, 2, 2, USER_ID, LocalDateTime.now()));
@@ -502,7 +501,7 @@ class RoomServiceTest {
         OmraPackage pkg = new OmraPackage(1L, "Omra Test", 40, null, null);
         when(packageRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pkg));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(0);
-        when(offerFormulaService.resolveFamilyFormula(1L, 2L))
+        when(offerFormulaService.resolveFamilyFormula(1L, 2L, null))
                 .thenReturn(new PricedOfferFormula(familyCard(2L, 2), new BigDecimal("150000")));
         when(roomRepository.insert(2, 1L, 2, 2, USER_ID))
                 .thenReturn(new Room(40L, 2, 1L, 2, 2, USER_ID, LocalDateTime.now()));
@@ -550,7 +549,7 @@ class RoomServiceTest {
                         2,
                         true,
                         null);
-        when(offerFormulaService.resolveFamilyFormula(1L, 11L))
+        when(offerFormulaService.resolveFamilyFormula(1L, 11L, null))
                 .thenReturn(new PricedOfferFormula(privateRoom, new BigDecimal("80000")));
         when(roomRepository.insert(1, 1L, 1, 1, USER_ID))
                 .thenReturn(new Room(45L, 1, 1L, 1, 1, USER_ID, LocalDateTime.now()));
@@ -605,7 +604,7 @@ class RoomServiceTest {
         when(packageRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(new OmraPackage(1L, "Omra Test", 10, null, null)));
         when(roomRepository.sumReservedSeatsForPackage(1L)).thenReturn(8);
-        when(offerFormulaService.resolveFamilyFormula(1L, 3L))
+        when(offerFormulaService.resolveFamilyFormula(1L, 3L, null))
                 .thenReturn(new PricedOfferFormula(familyCard(3L, 3), new BigDecimal("200000")));
 
         assertThatThrownBy(

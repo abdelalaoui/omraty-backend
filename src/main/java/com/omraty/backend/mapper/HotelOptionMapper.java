@@ -4,7 +4,9 @@ import com.omraty.backend.dto.response.AdminHotelOptionResponse;
 import com.omraty.backend.dto.response.HotelOptionResponse;
 import com.omraty.backend.entities.HotelOption;
 import com.omraty.backend.service.HotelOptionService.HotelOptionView;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 public final class HotelOptionMapper {
 
@@ -15,27 +17,31 @@ public final class HotelOptionMapper {
                 view.option().id(),
                 HotelMapper.toResponse(view.medinaHotel()),
                 HotelMapper.toResponse(view.meccaHotel()),
-                view.option().startingPrice());
+                view.startingPrice());
     }
 
     public static List<HotelOptionResponse> toResponseList(List<HotelOptionView> views) {
         return views.stream().map(HotelOptionMapper::toResponse).toList();
     }
 
-    public static AdminHotelOptionResponse toAdminResponse(HotelOption option) {
+    public static AdminHotelOptionResponse toAdminResponse(
+            HotelOption option, Map<Long, BigDecimal> prices) {
         return new AdminHotelOptionResponse(
                 option.id(),
                 option.packageId(),
                 option.medinaHotelId(),
                 option.meccaHotelId(),
-                option.startingPrice(),
                 option.enabled(),
                 option.displayOrder(),
+                prices,
                 option.createdAt(),
                 option.updatedAt());
     }
 
-    public static List<AdminHotelOptionResponse> toAdminResponseList(List<HotelOption> options) {
-        return options.stream().map(HotelOptionMapper::toAdminResponse).toList();
+    public static List<AdminHotelOptionResponse> toAdminResponseList(
+            List<HotelOption> options, Map<Long, Map<Long, BigDecimal>> prices) {
+        return options.stream()
+                .map(option -> toAdminResponse(option, prices.getOrDefault(option.id(), Map.of())))
+                .toList();
     }
 }

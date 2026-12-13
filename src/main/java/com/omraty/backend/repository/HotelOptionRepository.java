@@ -22,7 +22,6 @@ public class HotelOptionRepository {
                             rs.getLong("package_id"),
                             rs.getLong("medina_hotel_id"),
                             rs.getLong("mecca_hotel_id"),
-                            rs.getBigDecimal("starting_price"),
                             rs.getBoolean("enabled"),
                             rs.getInt("display_order"),
                             rs.getObject("created_at", LocalDateTime.class),
@@ -53,7 +52,6 @@ public class HotelOptionRepository {
             long packageId,
             long medinaHotelId,
             long meccaHotelId,
-            BigDecimal startingPrice,
             boolean enabled,
             int displayOrder) {
         return jdbcTemplate
@@ -63,7 +61,6 @@ public class HotelOptionRepository {
                         packageId,
                         medinaHotelId,
                         meccaHotelId,
-                        startingPrice,
                         enabled,
                         displayOrder)
                 .stream()
@@ -77,7 +74,6 @@ public class HotelOptionRepository {
             Long packageId,
             Long medinaHotelId,
             Long meccaHotelId,
-            BigDecimal startingPrice,
             Boolean enabled,
             Integer displayOrder) {
         return jdbcTemplate
@@ -87,7 +83,6 @@ public class HotelOptionRepository {
                         packageId,
                         medinaHotelId,
                         meccaHotelId,
-                        startingPrice,
                         enabled,
                         displayOrder,
                         id)
@@ -97,6 +92,39 @@ public class HotelOptionRepository {
 
     public boolean deleteById(long id) {
         return jdbcTemplate.update(HotelOptionTable.DELETE, id) > 0;
+    }
+
+    /** Prix des chambres de l'option, indexés par carte de l'offre (formulaId). */
+    public Map<Long, BigDecimal> findPrices(long hotelOptionId) {
+        Map<Long, BigDecimal> prices = new HashMap<>();
+        jdbcTemplate.query(
+                HotelOptionTable.SELECT_PRICES_BY_OPTION,
+                (RowCallbackHandler)
+                        rs -> prices.put(rs.getLong("formula_id"), rs.getBigDecimal("price")),
+                hotelOptionId);
+        return prices;
+    }
+
+    /** Prix de toutes les options, indexés par option puis par carte (liste admin). */
+    public Map<Long, Map<Long, BigDecimal>> findAllPrices() {
+        Map<Long, Map<Long, BigDecimal>> prices = new HashMap<>();
+        jdbcTemplate.query(
+                HotelOptionTable.SELECT_ALL_PRICES,
+                (RowCallbackHandler)
+                        rs ->
+                                prices.computeIfAbsent(
+                                                rs.getLong("hotel_option_id"),
+                                                key -> new HashMap<>())
+                                        .put(rs.getLong("formula_id"), rs.getBigDecimal("price")));
+        return prices;
+    }
+
+    public void upsertPrice(long hotelOptionId, long formulaId, BigDecimal price) {
+        jdbcTemplate.update(HotelOptionTable.UPSERT_PRICE, hotelOptionId, formulaId, price);
+    }
+
+    public void deletePrice(long hotelOptionId, long formulaId) {
+        jdbcTemplate.update(HotelOptionTable.DELETE_PRICE, hotelOptionId, formulaId);
     }
 
     /** Trace de l'option choisie pour une réservation (copie figée, voir migration V73). */

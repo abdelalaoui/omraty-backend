@@ -34,14 +34,27 @@ public class OfferFormulaService {
     private final OfferFormulaRepository offerFormulaRepository;
     private final PackagePromoRepository packagePromoRepository;
     private final PromoPackageService promoPackageService;
+    private final HotelOptionService hotelOptionService;
 
     public OfferFormulaService(
             OfferFormulaRepository offerFormulaRepository,
             PackagePromoRepository packagePromoRepository,
-            PromoPackageService promoPackageService) {
+            PromoPackageService promoPackageService,
+            HotelOptionService hotelOptionService) {
         this.offerFormulaRepository = offerFormulaRepository;
         this.packagePromoRepository = packagePromoRepository;
         this.promoPackageService = promoPackageService;
+        this.hotelOptionService = hotelOptionService;
+    }
+
+    /**
+     * Grille de prix (formulaId -> prix) d'une réservation : celle de l'option d'hôtels choisie
+     * (voir HotelOptionService, migration V74), sinon celle du départ.
+     */
+    private Map<Long, BigDecimal> priceGrid(long packageId, Long hotelOptionId) {
+        return hotelOptionId != null
+                ? hotelOptionService.getPricesForBooking(packageId, hotelOptionId)
+                : offerFormulaRepository.findPricesByPackage(packageId);
     }
 
     /**
@@ -50,6 +63,15 @@ public class OfferFormulaService {
      * le package n'est pas proposé dans l'offre (masqué ou pas en promo).
      */
     public List<PricedOfferFormula> getFormulasForPackage(long packageId, OfferParty party) {
+        return getFormulasForPackage(packageId, party, null);
+    }
+
+    /**
+     * Comme ci-dessus, aux prix de l'option d'hôtels hotelOptionId (null : prix du départ). Une
+     * chambre sans prix pour l'option n'est pas proposée.
+     */
+    public List<PricedOfferFormula> getFormulasForPackage(
+            long packageId, OfferParty party, Long hotelOptionId) {
         boolean bookable =
                 promoPackageService.isOfferEnabled()
                         && packagePromoRepository
@@ -59,7 +81,7 @@ public class OfferFormulaService {
         if (!bookable) {
             return List.of();
         }
-        Map<Long, BigDecimal> prices = offerFormulaRepository.findPricesByPackage(packageId);
+        Map<Long, BigDecimal> prices = priceGrid(packageId, hotelOptionId);
         return offerFormulaRepository.findVisibleByParty(party).stream()
                 .map(formula -> new PricedOfferFormula(formula, prices.get(formula.id())))
                 .filter(
@@ -84,6 +106,21 @@ public class OfferFormulaService {
      */
     public BigDecimal resolvePrice(
             long packageId, Long formulaId, OfferFormulaAction action, int capacity) {
+        return resolvePrice(packageId, formulaId, action, capacity, null);
+    }
+
+    /**
+     * Comme ci-dessus, au prix de l'option d'hôtels hotelOptionId (null : prix du départ).
+     *
+     * @throws BookingPaymentException.PriceNotConfiguredException si la chambre n'a pas de prix
+     *     pour cette option.
+     */
+    public BigDecimal resolvePrice(
+            long packageId,
+            Long formulaId,
+            OfferFormulaAction action,
+            int capacity,
+            Long hotelOptionId) {
         promoPackageService.ensureBookable(packageId);
         OfferFormula formula =
                 formulaId != null
@@ -107,10 +144,12 @@ public class OfferFormulaService {
             throw new OfferFormulaException.InvalidOfferFormulaRequestException(
                     "Cette carte ne correspond pas à cette réservation");
         }
-        BigDecimal price = offerFormulaRepository.findPricesByPackage(packageId).get(formula.id());
+        BigDecimal price = priceGrid(packageId, hotelOptionId).get(formula.id());
         if (price == null) {
             throw new BookingPaymentException.PriceNotConfiguredException(
-                    "Cette formule n'a pas de prix pour ce départ");
+                    hotelOptionId != null
+                            ? "Cette chambre n'a pas de prix pour cette option d'hôtels"
+                            : "Cette formule n'a pas de prix pour ce départ");
         }
         return price;
     }
@@ -128,6 +167,12 @@ public class OfferFormulaService {
      *     départ.
      */
     public PricedOfferFormula resolveFamilyFormula(long packageId, long formulaId) {
+        return resolveFamilyFormula(packageId, formulaId, null);
+    }
+
+    /** Comme ci-dessus, au prix de l'option d'hôtels hotelOptionId (null : prix du départ). */
+    public PricedOfferFormula resolveFamilyFormula(
+            long packageId, long formulaId, Long hotelOptionId) {
         OfferFormula formula =
                 offerFormulaRepository.findById(formulaId).orElseThrow(() -> notFound(formulaId));
         boolean composable =
@@ -138,7 +183,9 @@ public class OfferFormulaService {
                     "Cette carte ne peut pas être réservée dans une composition");
         }
         return new PricedOfferFormula(
-                formula, resolvePrice(packageId, formulaId, formula.action(), formula.capacity()));
+                formula,
+                resolvePrice(
+                        packageId, formulaId, formula.action(), formula.capacity(), hotelOptionId));
     }
 
     // --- Administration ---
