@@ -36,6 +36,7 @@ class OfferFormulaServiceTest {
     @Mock private OfferFormulaRepository offerFormulaRepository;
     @Mock private PackagePromoRepository packagePromoRepository;
     @Mock private PromoPackageService promoPackageService;
+    @Mock private HotelOptionService hotelOptionService;
 
     @InjectMocks private OfferFormulaService offerFormulaService;
 
@@ -173,6 +174,33 @@ class OfferFormulaServiceTest {
         assertThat(offerFormulaService.resolvePrice(1L, 10L, OfferFormulaAction.PRIVATE_ROOM, 1))
                 .isEqualByComparingTo("80000");
         verify(promoPackageService).ensureBookable(1L);
+    }
+
+    @Test
+    void resolvePrice_withHotelOption_returnsThePriceOfThatOption() {
+        when(offerFormulaRepository.findById(10L))
+                .thenReturn(Optional.of(alone(10L, OfferFormulaAction.PRIVATE_ROOM, 1)));
+        when(hotelOptionService.getPricesForBooking(1L, 7L))
+                .thenReturn(Map.of(10L, new BigDecimal("95000")));
+
+        assertThat(
+                        offerFormulaService.resolvePrice(
+                                1L, 10L, OfferFormulaAction.PRIVATE_ROOM, 1, 7L))
+                .isEqualByComparingTo("95000");
+        verify(offerFormulaRepository, never()).findPricesByPackage(1L);
+    }
+
+    @Test
+    void resolvePrice_withHotelOptionWithoutPriceForThatRoom_throwsPriceNotConfigured() {
+        when(offerFormulaRepository.findById(10L))
+                .thenReturn(Optional.of(alone(10L, OfferFormulaAction.PRIVATE_ROOM, 1)));
+        when(hotelOptionService.getPricesForBooking(1L, 7L)).thenReturn(Map.of());
+
+        assertThatThrownBy(
+                        () ->
+                                offerFormulaService.resolvePrice(
+                                        1L, 10L, OfferFormulaAction.PRIVATE_ROOM, 1, 7L))
+                .isInstanceOf(BookingPaymentException.PriceNotConfiguredException.class);
     }
 
     @Test

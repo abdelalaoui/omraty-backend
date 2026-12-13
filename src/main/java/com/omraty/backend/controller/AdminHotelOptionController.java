@@ -3,6 +3,7 @@ package com.omraty.backend.controller;
 import com.omraty.backend.dto.request.CreateHotelOptionRequest;
 import com.omraty.backend.dto.request.UpdateHotelOptionRequest;
 import com.omraty.backend.dto.response.AdminHotelOptionResponse;
+import com.omraty.backend.entities.HotelOption;
 import com.omraty.backend.mapper.HotelOptionMapper;
 import com.omraty.backend.service.HotelOptionService;
 import jakarta.validation.Valid;
@@ -20,8 +21,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Gestion admin des options d'hôtels des départs de l'offre (voir HotelOptionService, migration
- * V73). Réservé aux comptes ROLE_ADMIN (préfixe /admin/**, voir SecurityConfig). Supprimer une
- * option ne touche pas aux réservations passées, qui gardent une copie des hôtels choisis.
+ * V73, V74), avec les prix des chambres propres à chaque option. Réservé aux comptes ROLE_ADMIN
+ * (préfixe /admin/**, voir SecurityConfig). Supprimer une option ne touche pas aux réservations
+ * passées, qui gardent une copie des hôtels choisis.
  */
 @RestController
 @RequestMapping("/admin/hotel-options")
@@ -36,42 +38,46 @@ public class AdminHotelOptionController {
     @GetMapping
     public ResponseEntity<List<AdminHotelOptionResponse>> listHotelOptions() {
         return ResponseEntity.ok(
-                HotelOptionMapper.toAdminResponseList(hotelOptionService.getAllOptions()));
+                HotelOptionMapper.toAdminResponseList(
+                        hotelOptionService.getAllOptions(), hotelOptionService.getAllPrices()));
     }
 
     @PostMapping
     public ResponseEntity<AdminHotelOptionResponse> createHotelOption(
             @Valid @RequestBody CreateHotelOptionRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(
-                        HotelOptionMapper.toAdminResponse(
-                                hotelOptionService.createOption(
-                                        request.packageId(),
-                                        request.medinaHotelId(),
-                                        request.meccaHotelId(),
-                                        request.startingPrice(),
-                                        request.enabled(),
-                                        request.displayOrder())));
+        HotelOption created =
+                hotelOptionService.createOption(
+                        request.packageId(),
+                        request.medinaHotelId(),
+                        request.meccaHotelId(),
+                        request.enabled(),
+                        request.displayOrder(),
+                        request.prices());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toAdminResponse(created));
     }
 
     @PatchMapping("/{id}")
     public ResponseEntity<AdminHotelOptionResponse> updateHotelOption(
             @PathVariable long id, @RequestBody UpdateHotelOptionRequest request) {
-        return ResponseEntity.ok(
-                HotelOptionMapper.toAdminResponse(
-                        hotelOptionService.updateOption(
-                                id,
-                                request.packageId(),
-                                request.medinaHotelId(),
-                                request.meccaHotelId(),
-                                request.startingPrice(),
-                                request.enabled(),
-                                request.displayOrder())));
+        HotelOption updated =
+                hotelOptionService.updateOption(
+                        id,
+                        request.packageId(),
+                        request.medinaHotelId(),
+                        request.meccaHotelId(),
+                        request.enabled(),
+                        request.displayOrder(),
+                        request.prices());
+        return ResponseEntity.ok(toAdminResponse(updated));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteHotelOption(@PathVariable long id) {
         hotelOptionService.deleteOption(id);
         return ResponseEntity.noContent().build();
+    }
+
+    private AdminHotelOptionResponse toAdminResponse(HotelOption option) {
+        return HotelOptionMapper.toAdminResponse(option, hotelOptionService.getPrices(option.id()));
     }
 }

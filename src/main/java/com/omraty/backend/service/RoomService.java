@@ -272,7 +272,7 @@ public class RoomService {
      */
     @Transactional
     public BookingPayment reserveOfferBed(long packageId, UUID userId) {
-        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null);
+        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null, null);
         return bookingPaymentService.createOfferPaymentPlan(
                 ctx.bedId(), ctx.price(), ctx.pkg(), userId);
     }
@@ -289,7 +289,7 @@ public class RoomService {
             String acceptedTermsVersion,
             List<Long> acceptedTermIds,
             String acceptLanguage) {
-        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null);
+        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null, null);
         return bookingPaymentService.createOfferPaymentPlan(
                 ctx.bedId(),
                 ctx.price(),
@@ -306,7 +306,7 @@ public class RoomService {
      */
     @Transactional
     public BookingPayment reserveOfferBed(long packageId, UUID userId, String paymentMethodCode) {
-        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null);
+        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, null, null);
         return createOfferBedPaymentPlan(ctx, userId, paymentMethodCode);
     }
 
@@ -351,7 +351,8 @@ public class RoomService {
             Long hotelOptionId) {
         Optional<ResolvedHotelOption> hotel =
                 hotelOptionService.resolveForBooking(packageId, hotelOptionId);
-        ReservedBedContext ctx = reserveOfferBedInternal(packageId, userId, formulaId);
+        ReservedBedContext ctx =
+                reserveOfferBedInternal(packageId, userId, formulaId, hotelOptionId);
         BookingPayment payment =
                 bookingPaymentService.attachAcceptedTerms(
                         createOfferBedPaymentPlan(ctx, userId, paymentMethodCode),
@@ -376,12 +377,16 @@ public class RoomService {
      * antérieures aux cartes (première carte de ce type, voir OfferFormulaService.resolvePrice).
      */
     private ReservedBedContext reserveOfferBedInternal(
-            long packageId, UUID userId, Long formulaId) {
+            long packageId, UUID userId, Long formulaId, Long hotelOptionId) {
         OmraPackage pkg = lockPackageOrThrow(packageId);
         packageCapacityService.ensureCapacityAvailable(pkg, packageId, 1);
         BigDecimal price =
                 offerFormulaService.resolvePrice(
-                        packageId, formulaId, OfferFormulaAction.SHARED_BED, SHARED_ROOM_TYPE);
+                        packageId,
+                        formulaId,
+                        OfferFormulaAction.SHARED_BED,
+                        SHARED_ROOM_TYPE,
+                        hotelOptionId);
 
         Room room =
                 roomRepository
@@ -472,7 +477,11 @@ public class RoomService {
         // Prix d'un lit de la carte « chambre famille de 5 » choisie (voir migration V66).
         BigDecimal price =
                 offerFormulaService.resolvePrice(
-                        packageId, formulaId, OfferFormulaAction.FAMILY_ROOM, SHARED_ROOM_TYPE);
+                        packageId,
+                        formulaId,
+                        OfferFormulaAction.FAMILY_ROOM,
+                        SHARED_ROOM_TYPE,
+                        hotelOptionId);
 
         List<Long> bedIds = reserveBedsTogether(packageId, userId, bedCount);
 
@@ -540,7 +549,11 @@ public class RoomService {
         packageCapacityService.ensureCapacityAvailable(pkg, packageId, PRIVATE_ROOM_TYPE);
         BigDecimal price =
                 offerFormulaService.resolvePrice(
-                        packageId, formulaId, OfferFormulaAction.PRIVATE_ROOM, PRIVATE_ROOM_TYPE);
+                        packageId,
+                        formulaId,
+                        OfferFormulaAction.PRIVATE_ROOM,
+                        PRIVATE_ROOM_TYPE,
+                        hotelOptionId);
         Room room =
                 roomRepository.insert(
                         PRIVATE_ROOM_TYPE, packageId, PRIVATE_ROOM_TYPE, PRIVATE_ROOM_TYPE, userId);
@@ -946,7 +959,7 @@ public class RoomService {
                         .map(
                                 item ->
                                         offerFormulaService.resolveFamilyFormula(
-                                                packageId, item.formulaId()))
+                                                packageId, item.formulaId(), hotelOptionId))
                         .toList();
 
         int seats = 0;
