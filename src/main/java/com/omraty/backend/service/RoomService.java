@@ -98,9 +98,20 @@ public class RoomService {
 
     /** État actuel des lits (disponibles/réservés), groupés par chambre, pour un package. */
     public List<RoomWithBeds> getRoomsWithBeds(int type, long packageId) {
+        return getRoomsWithBeds(type, packageId, null);
+    }
+
+    /**
+     * Comme ci-dessus, pour les chambres de l'option d'hôtels hotelOptionId (null : hors option) :
+     * chaque option a ses propres chambres (voir migration V75).
+     */
+    public List<RoomWithBeds> getRoomsWithBeds(int type, long packageId, Long hotelOptionId) {
         validateSharedRoomType(type);
         getPackageOrThrow(packageId);
-        List<Room> rooms = roomRepository.findByPackageAndType(packageId, type);
+        List<Room> rooms =
+                hotelOptionId == null
+                        ? roomRepository.findByPackageAndType(packageId, type)
+                        : roomRepository.findByPackageAndType(packageId, type, hotelOptionId);
         List<Long> roomIds = rooms.stream().map(Room::id).toList();
         Map<Long, List<Bed>> bedsByRoomId =
                 bedRepository.findByRoomIds(roomIds).stream()
@@ -123,13 +134,22 @@ public class RoomService {
      */
     @Transactional
     public RoomWithBeds openSharedRoom(int type, long packageId) {
+        return openSharedRoom(type, packageId, null);
+    }
+
+    /**
+     * Comme ci-dessus, parmi les chambres de l'option d'hôtels hotelOptionId (null : hors option).
+     */
+    @Transactional
+    public RoomWithBeds openSharedRoom(int type, long packageId, Long hotelOptionId) {
         validateSharedRoomType(type);
+        // Option d'un autre départ ou désactivée : refusée (400), voir HotelOptionService.
+        hotelOptionService.resolveForBooking(packageId, hotelOptionId);
         lockPackageOrThrow(packageId);
 
         Room room =
-                roomRepository
-                        .findOpenRoomForUpdate(packageId, type)
-                        .orElseGet(() -> openNewSharedRoom(packageId, type));
+                findOpenRoom(packageId, type, hotelOptionId)
+                        .orElseGet(() -> openNewSharedRoom(packageId, type, hotelOptionId));
 
         return new RoomWithBeds(room, bedRepository.findByRoomIds(List.of(room.id())));
     }
@@ -389,9 +409,11 @@ public class RoomService {
                         hotelOptionId);
 
         Room room =
-                roomRepository
-                        .findOpenRoomForUpdate(packageId, SHARED_ROOM_TYPE)
-                        .orElseGet(() -> openNewSharedRoom(packageId, SHARED_ROOM_TYPE));
+                findOpenRoom(packageId, SHARED_ROOM_TYPE, hotelOptionId)
+                        .orElseGet(
+                                () ->
+                                        openNewSharedRoom(
+                                                packageId, SHARED_ROOM_TYPE, hotelOptionId));
         return new ReservedBedContext(reserveFreeBedInRoom(room, userId), price, pkg);
     }
 
@@ -483,7 +505,7 @@ public class RoomService {
                         SHARED_ROOM_TYPE,
                         hotelOptionId);
 
-        List<Long> bedIds = reserveBedsTogether(packageId, userId, bedCount);
+        List<Long> bedIds = reserveBedsTogether(packageId, userId, bedCount, hotelOptionId);
 
         BookingPayment payment =
                 bookingPaymentService.createOfferBedGroupPaymentPlan(
@@ -555,8 +577,13 @@ public class RoomService {
                         PRIVATE_ROOM_TYPE,
                         hotelOptionId);
         Room room =
-                roomRepository.insert(
-                        PRIVATE_ROOM_TYPE, packageId, PRIVATE_ROOM_TYPE, PRIVATE_ROOM_TYPE, userId);
+                insertRoom(
+                        PRIVATE_ROOM_TYPE,
+                        packageId,
+                        PRIVATE_ROOM_TYPE,
+                        PRIVATE_ROOM_TYPE,
+                        userId,
+                        hotelOptionId);
         BookingPayment payment =
                 bookingPaymentService.createOfferRoomPaymentPlan(
                         room.id(), price, pkg, userId, paymentMethodCode);
@@ -852,16 +879,19 @@ public class RoomService {
      * libres pour tout le paquet, sinon dans une nouvelle chambre (la chambre précédente reste
      * ouverte pour les suivants).
      */
-    private List<Long> reserveBedsTogether(long packageId, UUID userId, int count) {
+    private List<Long> reserveBedsTogether(
+            long packageId, UUID userId, int count, Long hotelOptionId) {
         List<Long> bedIds = new ArrayList<>();
         int remaining = count;
         while (remaining > 0) {
             int batch = Math.min(remaining, SHARED_ROOM_TYPE);
             Room room =
-                    roomRepository
-                            .findOpenRoomForUpdate(packageId, SHARED_ROOM_TYPE)
+                    findOpenRoom(packageId, SHARED_ROOM_TYPE, hotelOptionId)
                             .filter(open -> open.totalCapacity() - open.reservedCount() >= batch)
-                            .orElseGet(() -> openNewSharedRoom(packageId, SHARED_ROOM_TYPE));
+                            .orElseGet(
+                                    () ->
+                                            openNewSharedRoom(
+                                                    packageId, SHARED_ROOM_TYPE, hotelOptionId));
             for (int i = 0; i < batch; i++) {
                 bedIds.add(reserveFreeBedInRoom(room, userId));
             }
@@ -983,12 +1013,11 @@ public class RoomService {
             }
             for (int n = 0; n < items.get(i).quantity(); n++) {
                 roomIds.add(
-                        roomRepository
-                                .insert(capacity, packageId, capacity, capacity, userId)
+                        insertRoom(capacity, packageId, capacity, capacity, userId, hotelOptionId)
                                 .id());
             }
         }
-        List<Long> bedIds = reserveBedsTogether(packageId, userId, bedCount);
+        List<Long> bedIds = reserveBedsTogether(packageId, userId, bedCount, hotelOptionId);
 
         BookingPayment payment =
                 bookingPaymentService.createOfferFamilyGroupPaymentPlan(
@@ -1298,9 +1327,37 @@ public class RoomService {
     }
 
     private Room openNewSharedRoom(long packageId, int type) {
-        Room room = roomRepository.insert(type, packageId, type, 0, null);
+        return openNewSharedRoom(packageId, type, null);
+    }
+
+    private Room openNewSharedRoom(long packageId, int type, Long hotelOptionId) {
+        Room room = insertRoom(type, packageId, type, 0, null, hotelOptionId);
         bedRepository.insertBedsForRoom(room.id(), type);
         return room;
+    }
+
+    /**
+     * Chambre ouverte de ce départ et de ce type, parmi celles de l'option d'hôtels hotelOptionId
+     * (null : hors option, voir migration V75).
+     */
+    private Optional<Room> findOpenRoom(long packageId, int type, Long hotelOptionId) {
+        return hotelOptionId == null
+                ? roomRepository.findOpenRoomForUpdate(packageId, type)
+                : roomRepository.findOpenRoomForUpdate(packageId, type, hotelOptionId);
+    }
+
+    /** Crée une chambre, rattachée à l'option d'hôtels hotelOptionId s'il y en a une. */
+    private Room insertRoom(
+            int type,
+            long packageId,
+            int totalCapacity,
+            int reservedCount,
+            UUID userId,
+            Long hotelOptionId) {
+        return hotelOptionId == null
+                ? roomRepository.insert(type, packageId, totalCapacity, reservedCount, userId)
+                : roomRepository.insert(
+                        type, packageId, totalCapacity, reservedCount, userId, hotelOptionId);
     }
 
     private OmraPackage lockPackageOrThrow(long packageId) {
