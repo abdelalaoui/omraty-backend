@@ -8,6 +8,7 @@ import com.omraty.backend.entities.Bed;
 import com.omraty.backend.entities.BookingInstallment;
 import com.omraty.backend.entities.BookingPayment;
 import com.omraty.backend.entities.CustomOffer;
+import com.omraty.backend.entities.CustomOfferInstallment;
 import com.omraty.backend.entities.OmraPackage;
 import com.omraty.backend.entities.Room;
 import com.omraty.backend.entities.User;
@@ -19,6 +20,7 @@ import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BedRepository;
 import com.omraty.backend.repository.BookingInstallmentRepository;
 import com.omraty.backend.repository.BookingPaymentRepository;
+import com.omraty.backend.repository.CustomOfferInstallmentRepository;
 import com.omraty.backend.repository.CustomOfferRepository;
 import com.omraty.backend.repository.PackageRepository;
 import com.omraty.backend.repository.RoomRepository;
@@ -37,7 +39,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -50,7 +54,9 @@ import org.springframework.stereotype.Service;
  * V39 : invoice_key/invoice_number/invoice_generated_at sur booking_payment, et V40 : séquence
  * invoice_number_seq pour la numérotation, voir {@link #buildInvoiceNumber}). Jamais de reçu
  * intermédiaire par tranche : plan FULL, la facture part dès la confirmation ; plan INSTALLMENTS,
- * seulement une fois les 3 tranches payées.
+ * seulement une fois les 3 tranches payées. Proposition payée en plusieurs tranches (migration V76)
+ * : chaque tranche est une proposition payée en une fois, avec sa propre facture, qui reprend
+ * l'échéancier complet (total, payé, reste à payer).
  *
  * <p>Best-effort : une erreur de génération/stockage est logguée mais ne remonte jamais à
  * l'appelant (voir {@link #generateIfFullyPaid}), pour ne jamais faire échouer la confirmation du
@@ -78,6 +84,7 @@ public class InvoiceService {
     private final VipRequestRepository vipRequestRepository;
     private final PackageRepository packageRepository;
     private final CustomOfferRepository customOfferRepository;
+    private final CustomOfferInstallmentRepository customOfferInstallmentRepository;
     private final FileStorageService fileStorageService;
     private final String letterheadBase64;
 
@@ -90,7 +97,8 @@ public class InvoiceService {
             VipRequestRepository vipRequestRepository,
             PackageRepository packageRepository,
             FileStorageService fileStorageService,
-            CustomOfferRepository customOfferRepository) {
+            CustomOfferRepository customOfferRepository,
+            CustomOfferInstallmentRepository customOfferInstallmentRepository) {
         this.bookingPaymentRepository = bookingPaymentRepository;
         this.bookingInstallmentRepository = bookingInstallmentRepository;
         this.authRepository = authRepository;
@@ -100,6 +108,7 @@ public class InvoiceService {
         this.packageRepository = packageRepository;
         this.fileStorageService = fileStorageService;
         this.customOfferRepository = customOfferRepository;
+        this.customOfferInstallmentRepository = customOfferInstallmentRepository;
         this.letterheadBase64 = loadLetterheadBase64();
     }
 
@@ -278,7 +287,10 @@ public class InvoiceService {
                             ? null
                             : resolvePackageLabel(customOffer.get().packageId());
             return new PurchaseDescription(
-                    customOffer.get().userId(), customOffer.get().title(), packageLabel);
+                    customOffer.get().userId(),
+                    customOffer.get().title(),
+                    packageLabel,
+                    findCustomOfferSchedule(customOffer.get()));
         }
         List<Long> groupBedIds = bookingPaymentRepository.findGroupBedIds(payment.id());
         List<Long> groupRoomIds = bookingPaymentRepository.findGroupRoomIds(payment.id());
@@ -289,6 +301,26 @@ public class InvoiceService {
             return describeGroupBeds(groupBedIds);
         }
         return describeGroupRooms(payment.id());
+    }
+
+    /** Échéancier de la proposition si elle est une tranche d'un paiement en plusieurs fois. */
+    private CustomOfferSchedule findCustomOfferSchedule(CustomOffer offer) {
+        Optional<CustomOfferInstallment> installment =
+                customOfferInstallmentRepository.findByCustomOfferId(offer.id());
+        if (installment.isEmpty()) {
+            return null;
+        }
+        List<CustomOfferInstallment> plan =
+                customOfferInstallmentRepository.findByRootOfferId(installment.get().rootOfferId());
+        Map<Long, CustomOffer> offers = new HashMap<>();
+        for (CustomOfferInstallment item : plan) {
+            if (item.customOfferId() != null) {
+                customOfferRepository
+                        .findById(item.customOfferId())
+                        .ifPresent(found -> offers.put(found.id(), found));
+            }
+        }
+        return CustomOfferSchedule.build(installment.get().rootOfferId(), plan, offers);
     }
 
     /**
@@ -463,17 +495,28 @@ public class InvoiceService {
                 .append(formatAmount(payment.totalAmount()))
                 .append("</td></tr></table>");
 
+        CustomOfferSchedule schedule = purchase.schedule();
         html.append("<table class=\"totals\">");
         html.append("<tr><td class=\"label\">Total</td><td>")
-                .append(formatAmount(payment.totalAmount()))
+                .append(
+                        formatAmount(
+                                schedule == null ? payment.totalAmount() : schedule.totalAmount()))
                 .append("</td></tr>");
         html.append("<tr><td class=\"label\">Payé</td><td>")
-                .append(formatAmount(payment.totalAmount()))
+                .append(
+                        formatAmount(
+                                schedule == null ? payment.totalAmount() : schedule.paidAmount()))
                 .append("</td></tr>");
         html.append("<tr><td class=\"label\">Restant</td><td>")
-                .append(formatAmount(BigDecimal.ZERO))
+                .append(
+                        formatAmount(
+                                schedule == null ? BigDecimal.ZERO : schedule.remainingAmount()))
                 .append("</td></tr>");
         html.append("</table>");
+
+        if (schedule != null) {
+            appendCustomOfferSchedule(html, schedule);
+        }
 
         if (payment.plan() == PaymentPlan.INSTALLMENTS) {
             html.append(
@@ -497,6 +540,42 @@ public class InvoiceService {
 
         html.append("</div></body></html>");
         return html.toString();
+    }
+
+    /** Tranches d'une proposition payée en plusieurs fois, avec l'état de chacune. */
+    private static void appendCustomOfferSchedule(
+            StringBuilder html, CustomOfferSchedule schedule) {
+        html.append(
+                "<table><tr><th>Tranche</th><th>Montant</th><th>Date limite</th><th>État</th></tr>");
+        for (CustomOfferSchedule.Item item : schedule.items()) {
+            html.append("<tr><td>")
+                    .append(item.sequence())
+                    .append("/")
+                    .append(schedule.count())
+                    .append("</td><td>")
+                    .append(formatAmount(item.amount()))
+                    .append("</td><td>")
+                    .append(
+                            item.expiresAt() == null
+                                    ? "—"
+                                    : item.expiresAt().toLocalDate().format(DATE_FORMAT))
+                    .append("</td><td>")
+                    .append(scheduleStateLabel(item))
+                    .append("</td></tr>");
+        }
+        html.append("</table>");
+    }
+
+    private static String scheduleStateLabel(CustomOfferSchedule.Item item) {
+        return switch (item.state()) {
+            case PAID -> "Payée";
+            case PENDING -> "À payer";
+            case SCHEDULED -> item.sendAt() == null
+                    ? "À venir"
+                    : "À venir (le " + item.sendAt().toLocalDate().format(DATE_FORMAT) + ")";
+            case EXPIRED -> "Expirée";
+            case CANCELLED -> "Annulée";
+        };
     }
 
     /**
@@ -583,6 +662,15 @@ public class InvoiceService {
                 .replace("\"", "&quot;");
     }
 
-    /** Type d'achat (description) et libellé du package, null si aucun package. */
-    private record PurchaseDescription(UUID userId, String description, String packageLabel) {}
+    /**
+     * Type d'achat (description) et libellé du package, null si aucun package. schedule :
+     * échéancier d'une proposition payée en plusieurs tranches, null sinon.
+     */
+    private record PurchaseDescription(
+            UUID userId, String description, String packageLabel, CustomOfferSchedule schedule) {
+
+        PurchaseDescription(UUID userId, String description, String packageLabel) {
+            this(userId, description, packageLabel, null);
+        }
+    }
 }

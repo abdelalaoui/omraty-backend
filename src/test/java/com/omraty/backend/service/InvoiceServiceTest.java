@@ -14,9 +14,13 @@ import static org.mockito.Mockito.when;
 
 import com.omraty.backend.entities.BookingInstallment;
 import com.omraty.backend.entities.BookingPayment;
+import com.omraty.backend.entities.CustomOffer;
+import com.omraty.backend.entities.CustomOfferInstallment;
 import com.omraty.backend.entities.OmraPackage;
 import com.omraty.backend.entities.Room;
 import com.omraty.backend.entities.User;
+import com.omraty.backend.entities.enums.CustomOfferInstallmentStatus;
+import com.omraty.backend.entities.enums.CustomOfferStatus;
 import com.omraty.backend.entities.enums.PaymentPlan;
 import com.omraty.backend.entities.enums.PaymentStatus;
 import com.omraty.backend.exception.BookingPaymentException;
@@ -24,6 +28,7 @@ import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BedRepository;
 import com.omraty.backend.repository.BookingInstallmentRepository;
 import com.omraty.backend.repository.BookingPaymentRepository;
+import com.omraty.backend.repository.CustomOfferInstallmentRepository;
 import com.omraty.backend.repository.CustomOfferRepository;
 import com.omraty.backend.repository.PackageRepository;
 import com.omraty.backend.repository.RoomRepository;
@@ -62,6 +67,7 @@ class InvoiceServiceTest {
     @Mock private PackageRepository packageRepository;
     @Mock private FileStorageService fileStorageService;
     @Mock private CustomOfferRepository customOfferRepository;
+    @Mock private CustomOfferInstallmentRepository customOfferInstallmentRepository;
 
     private InvoiceService invoiceService() {
         return new InvoiceService(
@@ -73,7 +79,8 @@ class InvoiceServiceTest {
                 vipRequestRepository,
                 packageRepository,
                 fileStorageService,
-                customOfferRepository);
+                customOfferRepository,
+                customOfferInstallmentRepository);
     }
 
     private BookingPayment payment(long id, PaymentPlan plan, PaymentStatus status) {
@@ -307,6 +314,132 @@ class InvoiceServiceTest {
             String text = new PDFTextStripper().getText(document);
             assertThat(text).doesNotContain("#");
             assertThat(text).containsPattern("\\p{InArabic}");
+        }
+    }
+
+    @Test
+    void generateIfFullyPaid_forACustomOfferInstallment_showsPaidAndRemainingAmounts()
+            throws Exception {
+        // Tranche 2/3 d'une proposition (voir migration V76) : 200 000 + 150 000 payées sur un
+        // total de 500 000, il reste 150 000.
+        BookingPayment tranche =
+                new BookingPayment(
+                        11L,
+                        null,
+                        null,
+                        null,
+                        PaymentPlan.FULL,
+                        PaymentStatus.CONFIRMED,
+                        new BigDecimal("150000"),
+                        null,
+                        null,
+                        null,
+                        LocalDateTime.now().plusMinutes(15),
+                        LocalDateTime.now());
+        when(bookingPaymentRepository.findById(11L)).thenReturn(Optional.of(tranche));
+        when(bookingInstallmentRepository.findByBookingPaymentIds(List.of(11L)))
+                .thenReturn(List.of());
+        when(bookingPaymentRepository.hasInvoiceGenerated(11L)).thenReturn(false);
+        when(bookingPaymentRepository.nextInvoiceNumberSequenceValue()).thenReturn(100117L);
+        LocalDateTime now = LocalDateTime.now();
+        CustomOffer first =
+                new CustomOffer(
+                        1L,
+                        USER_ID,
+                        "Omra famille (1/3)",
+                        null,
+                        new BigDecimal("200000"),
+                        null,
+                        now.plusDays(1),
+                        CustomOfferStatus.PAID,
+                        10L,
+                        now.minusDays(30));
+        CustomOffer second =
+                new CustomOffer(
+                        2L,
+                        USER_ID,
+                        "Omra famille (2/3)",
+                        null,
+                        new BigDecimal("150000"),
+                        null,
+                        now.plusDays(5),
+                        CustomOfferStatus.PAID,
+                        11L,
+                        now);
+        when(customOfferRepository.findByPaymentId(11L)).thenReturn(Optional.of(second));
+        when(customOfferRepository.findById(1L)).thenReturn(Optional.of(first));
+        when(customOfferRepository.findById(2L)).thenReturn(Optional.of(second));
+        when(customOfferInstallmentRepository.findByCustomOfferId(2L))
+                .thenReturn(
+                        Optional.of(
+                                new CustomOfferInstallment(
+                                        21L,
+                                        1L,
+                                        2,
+                                        new BigDecimal("150000"),
+                                        now,
+                                        now.plusDays(5),
+                                        CustomOfferInstallmentStatus.SENT,
+                                        2L)));
+        when(customOfferInstallmentRepository.findByRootOfferId(1L))
+                .thenReturn(
+                        List.of(
+                                new CustomOfferInstallment(
+                                        20L,
+                                        1L,
+                                        1,
+                                        new BigDecimal("200000"),
+                                        null,
+                                        null,
+                                        CustomOfferInstallmentStatus.SENT,
+                                        1L),
+                                new CustomOfferInstallment(
+                                        21L,
+                                        1L,
+                                        2,
+                                        new BigDecimal("150000"),
+                                        now,
+                                        now.plusDays(5),
+                                        CustomOfferInstallmentStatus.SENT,
+                                        2L),
+                                new CustomOfferInstallment(
+                                        22L,
+                                        1L,
+                                        3,
+                                        new BigDecimal("150000"),
+                                        now.plusDays(30),
+                                        now.plusDays(35),
+                                        CustomOfferInstallmentStatus.SCHEDULED,
+                                        null)));
+        when(authRepository.findById(USER_ID))
+                .thenReturn(
+                        Optional.of(
+                                new User(
+                                        USER_ID,
+                                        "+22236000000",
+                                        null,
+                                        "MALE",
+                                        "1111111111",
+                                        null,
+                                        true,
+                                        now,
+                                        "USER",
+                                        null)));
+        ArgumentCaptor<byte[]> pdf = ArgumentCaptor.forClass(byte[].class);
+        when(fileStorageService.store(
+                        pdf.capture(), anyString(), eq("application/pdf"), eq("invoices")))
+                .thenReturn("invoices/FACT-4.pdf");
+        when(bookingPaymentRepository.markInvoiceGenerated(eq(11L), anyString(), anyString()))
+                .thenReturn(true);
+
+        invoiceService().generateIfFullyPaid(11L);
+
+        try (PDDocument document = PDDocument.load(pdf.getValue())) {
+            String text = new PDFTextStripper().getText(document);
+            assertThat(text).contains("Total 500000.00 MRU");
+            assertThat(text).contains("Payé 350000.00 MRU");
+            assertThat(text).contains("Restant 150000.00 MRU");
+            assertThat(text).contains("3/3").contains("À venir");
         }
     }
 
