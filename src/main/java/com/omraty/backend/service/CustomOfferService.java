@@ -2,24 +2,32 @@ package com.omraty.backend.service;
 
 import com.omraty.backend.entities.BookingPayment;
 import com.omraty.backend.entities.CustomOffer;
+import com.omraty.backend.entities.CustomOfferInstallment;
 import com.omraty.backend.entities.Notification;
 import com.omraty.backend.entities.OmraPackage;
 import com.omraty.backend.entities.User;
+import com.omraty.backend.entities.enums.CustomOfferInstallmentStatus;
 import com.omraty.backend.entities.enums.CustomOfferStatus;
 import com.omraty.backend.entities.enums.PaymentStatus;
 import com.omraty.backend.exception.CustomOfferException;
 import com.omraty.backend.exception.PackageException;
 import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BookingPaymentRepository;
+import com.omraty.backend.repository.CustomOfferInstallmentRepository;
 import com.omraty.backend.repository.CustomOfferRepository;
 import com.omraty.backend.repository.PackageRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,12 +37,21 @@ import org.springframework.transaction.annotation.Transactional;
  * paiement, toujours complet, jusqu'à la date limite. Chaque tentative de paiement suit les délais
  * habituels (voir BookingPaymentService) ; une nouvelle tentative abandonne la précédente si elle
  * est encore en attente.
+ *
+ * <p>Paiement en plusieurs tranches (voir migration V76) : la proposition créée porte le montant à
+ * payer tout de suite (tranche 1) et l'admin programme les suivantes. À sa date d'envoi, une fois
+ * la tranche précédente payée, chaque tranche devient une nouvelle proposition notifiée au client
+ * (voir {@link #processScheduledInstallment}) : l'app la paie comme les autres, sans mise à jour.
+ * Si une tranche expire ou est annulée, les suivantes ne sont pas envoyées.
  */
 @Service
 public class CustomOfferService {
 
     private static final int MAX_TITLE_LENGTH = 255;
     private static final int MAX_DESCRIPTION_LENGTH = 2000;
+
+    /** Tranche 1 comprise. */
+    static final int MAX_INSTALLMENTS = 12;
 
     /** Paiement lancé et pas abandonné : la proposition compte parmi les réservations. */
     private static final Set<PaymentStatus> BOOKED_PAYMENT_STATUSES =
@@ -49,6 +66,7 @@ public class CustomOfferService {
     private final BookingPaymentRepository bookingPaymentRepository;
     private final BookingPaymentService bookingPaymentService;
     private final NotificationService notificationService;
+    private final CustomOfferInstallmentRepository installmentRepository;
 
     public CustomOfferService(
             CustomOfferRepository customOfferRepository,
@@ -56,14 +74,23 @@ public class CustomOfferService {
             PackageRepository packageRepository,
             BookingPaymentRepository bookingPaymentRepository,
             BookingPaymentService bookingPaymentService,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            CustomOfferInstallmentRepository installmentRepository) {
         this.customOfferRepository = customOfferRepository;
         this.authRepository = authRepository;
         this.packageRepository = packageRepository;
         this.bookingPaymentRepository = bookingPaymentRepository;
         this.bookingPaymentService = bookingPaymentService;
         this.notificationService = notificationService;
+        this.installmentRepository = installmentRepository;
     }
+
+    /**
+     * Tranche programmée à la création (voir {@link #create}) : montant, date d'envoi au client et
+     * date limite de paiement.
+     */
+    public record ScheduledInstallment(
+            BigDecimal amount, LocalDateTime sendAt, LocalDateTime expiresAt) {}
 
     /**
      * Crée la proposition pour le client de ce numéro et lui envoie la notification qui ouvre son
@@ -80,6 +107,28 @@ public class CustomOfferService {
             BigDecimal amount,
             Long packageId,
             LocalDateTime expiresAt) {
+        return create(phone, title, description, amount, packageId, expiresAt, List.of());
+    }
+
+    /**
+     * Comme {@link #create(String, String, String, BigDecimal, Long, LocalDateTime)}, avec des
+     * tranches suivantes : amount est alors la tranche 1, payée tout de suite, et nextInstallments
+     * sont envoyées plus tard (voir {@link #processScheduledInstallment}). Le libellé reçoit le
+     * numéro de tranche, ex. « … (1/3) ».
+     *
+     * @throws CustomOfferException.InvalidCustomOfferRequestException si une tranche est invalide
+     *     (montant, dates dans le futur et dans l'ordre, date limite après la date d'envoi).
+     */
+    @Transactional
+    public CustomOffer create(
+            String phone,
+            String title,
+            String description,
+            BigDecimal amount,
+            Long packageId,
+            LocalDateTime expiresAt,
+            List<ScheduledInstallment> nextInstallments) {
+        List<ScheduledInstallment> next = nextInstallments == null ? List.of() : nextInstallments;
         if (title == null || title.isBlank() || title.length() > MAX_TITLE_LENGTH) {
             throw invalid("Le libellé est requis (" + MAX_TITLE_LENGTH + " caractères max)");
         }
@@ -92,6 +141,12 @@ public class CustomOfferService {
         if (expiresAt == null || !expiresAt.isAfter(LocalDateTime.now())) {
             throw invalid("La date limite doit être dans le futur");
         }
+        validateNextInstallments(next);
+        int count = next.size() + 1;
+        String cleanTitle = next.isEmpty() ? title.trim() : withSequence(title.trim(), 1, count);
+        if (cleanTitle.length() > MAX_TITLE_LENGTH) {
+            throw invalid("Le libellé est trop long (" + MAX_TITLE_LENGTH + " caractères max)");
+        }
         if (packageId != null && packageRepository.findById(packageId).isEmpty()) {
             throw new PackageException.PackageNotFoundException(
                     "Package introuvable (id=" + packageId + ")");
@@ -101,16 +156,254 @@ public class CustomOfferService {
                 description == null || description.isBlank() ? null : description.trim();
         CustomOffer offer =
                 customOfferRepository.insert(
-                        client.id(), title.trim(), cleanDescription, amount, packageId, expiresAt);
+                        client.id(), cleanTitle, cleanDescription, amount, packageId, expiresAt);
+        String message;
+        if (next.isEmpty()) {
+            message = cleanDescription != null ? cleanDescription : "المبلغ : " + formatMru(amount);
+        } else {
+            BigDecimal total = amount;
+            installmentRepository.insertFirst(offer.id(), amount);
+            for (int i = 0; i < next.size(); i++) {
+                ScheduledInstallment installment = next.get(i);
+                installmentRepository.insertScheduled(
+                        offer.id(),
+                        i + 2,
+                        installment.amount(),
+                        installment.sendAt(),
+                        installment.expiresAt());
+                total = total.add(installment.amount());
+            }
+            message =
+                    (cleanDescription != null ? cleanDescription + "\n" : "")
+                            + "الدفعة 1/"
+                            + count
+                            + " : "
+                            + formatMru(amount)
+                            + " — المبلغ الإجمالي : "
+                            + formatMru(total);
+        }
         notificationService.create(
                 client.id(),
                 offer.title(),
-                cleanDescription != null
-                        ? cleanDescription
-                        : "المبلغ : " + amount.stripTrailingZeros().toPlainString() + " MRU",
+                message,
                 Notification.ACTION_PAY_CUSTOM_OFFER,
                 offer.id());
         return offer;
+    }
+
+    private static void validateNextInstallments(List<ScheduledInstallment> next) {
+        if (next.size() + 1 > MAX_INSTALLMENTS) {
+            throw invalid("Au maximum " + MAX_INSTALLMENTS + " tranches");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime previousSendAt = null;
+        for (int i = 0; i < next.size(); i++) {
+            ScheduledInstallment installment = next.get(i);
+            String label = "Tranche " + (i + 2) + " : ";
+            if (installment == null
+                    || installment.amount() == null
+                    || installment.amount().signum() <= 0) {
+                throw invalid(label + "le montant doit être supérieur à 0");
+            }
+            if (installment.sendAt() == null || !installment.sendAt().isAfter(now)) {
+                throw invalid(label + "la date d'envoi doit être dans le futur");
+            }
+            if (installment.expiresAt() == null
+                    || !installment.expiresAt().isAfter(installment.sendAt())) {
+                throw invalid(label + "la date limite doit être après la date d'envoi");
+            }
+            if (previousSendAt != null && !installment.sendAt().isAfter(previousSendAt)) {
+                throw invalid(
+                        label + "la date d'envoi doit être après celle de la tranche " + (i + 1));
+            }
+            previousSendAt = installment.sendAt();
+        }
+    }
+
+    // --- Tranches programmées ---
+
+    /** Tranches pas encore envoyées, à examiner par CustomOfferInstallmentTask. */
+    public List<Long> scheduledInstallmentIds() {
+        return installmentRepository.findScheduled().stream()
+                .map(CustomOfferInstallment::id)
+                .toList();
+    }
+
+    /**
+     * Examine une tranche programmée : envoyée au client (nouvelle proposition + notification) si
+     * sa date d'envoi est passée et la tranche précédente payée ; annulée si la précédente a expiré
+     * ou a été annulée ; sinon laissée en attente. Une transaction par tranche, ligne verrouillée :
+     * jamais envoyée deux fois.
+     *
+     * @return true si la tranche vient d'être envoyée.
+     */
+    @Transactional
+    public boolean processScheduledInstallment(long installmentId) {
+        Optional<CustomOfferInstallment> locked =
+                installmentRepository.lockIfScheduled(installmentId);
+        if (locked.isEmpty()) {
+            return false;
+        }
+        CustomOfferInstallment installment = locked.get();
+        List<CustomOfferInstallment> plan =
+                installmentRepository.findByRootOfferId(installment.rootOfferId());
+        CustomOfferInstallment previous =
+                plan.stream()
+                        .filter(other -> other.sequence() == installment.sequence() - 1)
+                        .findFirst()
+                        .orElse(null);
+        if (previous == null || previous.status() == CustomOfferInstallmentStatus.CANCELLED) {
+            installmentRepository.cancel(installment.id());
+            return false;
+        }
+        if (previous.status() == CustomOfferInstallmentStatus.SCHEDULED) {
+            return false;
+        }
+        CustomOfferStatus previousStatus =
+                customOfferRepository
+                        .findById(previous.customOfferId())
+                        .map(CustomOffer::status)
+                        .orElse(CustomOfferStatus.CANCELLED);
+        switch (previousStatus) {
+            case PENDING -> {
+                return false;
+            }
+            case EXPIRED, CANCELLED -> {
+                installmentRepository.cancel(installment.id());
+                return false;
+            }
+            case PAID -> {}
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (installment.sendAt().isAfter(now)) {
+            return false;
+        }
+        CustomOffer root =
+                customOfferRepository
+                        .findById(installment.rootOfferId())
+                        .orElseThrow(() -> notFound(installment.rootOfferId()));
+        // Envoyée en retard (tranche précédente payée après la date limite prévue) : le client
+        // garde le même délai pour payer.
+        LocalDateTime expiresAt =
+                installment.expiresAt().isAfter(now)
+                        ? installment.expiresAt()
+                        : now.plus(Duration.between(installment.sendAt(), installment.expiresAt()));
+        String title = withSequence(baseTitle(root.title()), installment.sequence(), plan.size());
+        CustomOffer offer =
+                customOfferRepository.insert(
+                        root.userId(),
+                        title.length() > MAX_TITLE_LENGTH
+                                ? title.substring(0, MAX_TITLE_LENGTH)
+                                : title,
+                        root.description(),
+                        installment.amount(),
+                        root.packageId(),
+                        expiresAt);
+        installmentRepository.markSent(installment.id(), offer.id());
+        BigDecimal total =
+                plan.stream()
+                        .map(CustomOfferInstallment::amount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal paidBefore =
+                plan.stream()
+                        .filter(other -> other.sequence() < installment.sequence())
+                        .map(CustomOfferInstallment::amount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        notificationService.create(
+                root.userId(),
+                offer.title(),
+                "حان موعد الدفعة "
+                        + installment.sequence()
+                        + "/"
+                        + plan.size()
+                        + " : "
+                        + formatMru(installment.amount())
+                        + " — المتبقي : "
+                        + formatMru(total.subtract(paidBefore)),
+                Notification.ACTION_PAY_CUSTOM_OFFER,
+                offer.id());
+        return true;
+    }
+
+    /**
+     * Échéancier dont fait partie cette proposition (n'importe laquelle de ses tranches), vide si
+     * elle est payée en une fois.
+     */
+    public Optional<CustomOfferSchedule> findSchedule(CustomOffer offer) {
+        Optional<CustomOfferInstallment> installment =
+                installmentRepository.findByCustomOfferId(offer.id());
+        if (installment.isEmpty()) {
+            return Optional.empty();
+        }
+        List<CustomOfferInstallment> plan =
+                installmentRepository.findByRootOfferId(installment.get().rootOfferId());
+        Map<Long, CustomOffer> offers = new HashMap<>();
+        for (CustomOfferInstallment item : plan) {
+            if (item.customOfferId() != null) {
+                customOfferRepository
+                        .findById(item.customOfferId())
+                        .ifPresent(found -> offers.put(found.id(), found));
+            }
+        }
+        return Optional.of(
+                CustomOfferSchedule.build(installment.get().rootOfferId(), plan, offers));
+    }
+
+    /**
+     * Échéancier de chacune de ces propositions qui en a un, par id de proposition (liste admin) :
+     * offers doit contenir toutes les propositions (voir {@link #listAll}).
+     */
+    public Map<Long, CustomOfferSchedule> findSchedules(List<CustomOffer> offers) {
+        Map<Long, CustomOffer> offersById =
+                offers.stream().collect(Collectors.toMap(CustomOffer::id, Function.identity()));
+        Map<Long, List<CustomOfferInstallment>> plans =
+                installmentRepository.findAll().stream()
+                        .collect(Collectors.groupingBy(CustomOfferInstallment::rootOfferId));
+        Map<Long, CustomOfferSchedule> result = new HashMap<>();
+        plans.forEach(
+                (rootOfferId, plan) -> {
+                    CustomOfferSchedule schedule =
+                            CustomOfferSchedule.build(rootOfferId, plan, offersById);
+                    for (CustomOfferInstallment item : plan) {
+                        if (item.customOfferId() != null) {
+                            result.put(item.customOfferId(), schedule);
+                        }
+                    }
+                });
+        return result;
+    }
+
+    /**
+     * Annule les tranches pas encore envoyées de l'échéancier de cette proposition (les tranches
+     * déjà envoyées gardent leur état ; une tranche en attente de paiement s'annule à part).
+     *
+     * @return le nombre de tranches annulées.
+     * @throws CustomOfferException.CustomOfferStateException si aucune tranche n'est programmée.
+     */
+    @Transactional
+    public int cancelScheduledInstallments(long offerId) {
+        CustomOfferInstallment installment =
+                installmentRepository
+                        .findByCustomOfferId(offerId)
+                        .orElseThrow(() -> state("Cette proposition n'a pas de tranches"));
+        int cancelled = installmentRepository.cancelScheduled(installment.rootOfferId());
+        if (cancelled == 0) {
+            throw state("Aucune tranche programmée à annuler");
+        }
+        return cancelled;
+    }
+
+    private static String withSequence(String title, int sequence, int count) {
+        return title + " (" + sequence + "/" + count + ")";
+    }
+
+    /** Libellé saisi par l'admin, sans le « (1/N) » ajouté à la création. */
+    private static String baseTitle(String rootTitle) {
+        return rootTitle.replaceFirst("\\s*\\(1/\\d+\\)$", "");
+    }
+
+    private static String formatMru(BigDecimal amount) {
+        return amount.stripTrailingZeros().toPlainString() + " MRU";
     }
 
     /**
@@ -185,6 +478,10 @@ public class CustomOfferService {
 
     // --- Administration ---
 
+    public CustomOffer getById(long id) {
+        return customOfferRepository.findById(id).orElseThrow(() -> notFound(id));
+    }
+
     public List<CustomOffer> listAll() {
         return customOfferRepository.findAll();
     }
@@ -246,7 +543,14 @@ public class CustomOfferService {
             throw state("Seule une proposition en attente peut être annulée");
         }
         abandonPendingAttempt(offer);
-        return customOfferRepository.cancel(id).orElseThrow(() -> notFound(id));
+        CustomOffer cancelled = customOfferRepository.cancel(id).orElseThrow(() -> notFound(id));
+        // Tranche d'un échéancier : les suivantes ne seront pas envoyées.
+        installmentRepository
+                .findByCustomOfferId(id)
+                .ifPresent(
+                        installment ->
+                                installmentRepository.cancelScheduled(installment.rootOfferId()));
+        return cancelled;
     }
 
     /** Date limite dépassée sans paiement : expirées (voir CustomOfferExpirationTask). */

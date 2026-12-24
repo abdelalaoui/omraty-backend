@@ -6,7 +6,11 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-/** Proposition vue par l'admin (GET /admin/custom-offers). */
+/**
+ * Proposition vue par l'admin (GET /admin/custom-offers). installmentSequence/schedule : numéro de
+ * tranche et échéancier complet si elle fait partie d'un paiement en plusieurs tranches, null
+ * sinon.
+ */
 public record AdminCustomOfferResponse(
         long id,
         UUID userId,
@@ -19,4 +23,6 @@ public record AdminCustomOfferResponse(
         LocalDateTime expiresAt,
         CustomOfferStatus status,
         PaymentStatus paymentStatus,
-        LocalDateTime createdAt) {}
+        LocalDateTime createdAt,
+        Integer installmentSequence,
+        CustomOfferScheduleResponse schedule) {}

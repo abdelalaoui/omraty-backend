@@ -2,12 +2,14 @@ package com.omraty.backend.controller;
 
 import com.omraty.backend.dto.request.CreateCustomOfferRequest;
 import com.omraty.backend.dto.response.AdminCustomOfferResponse;
+import com.omraty.backend.dto.response.CustomOfferScheduleResponse;
 import com.omraty.backend.entities.BookingPayment;
 import com.omraty.backend.entities.CustomOffer;
 import com.omraty.backend.entities.OmraPackage;
 import com.omraty.backend.entities.User;
 import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.PackageRepository;
+import com.omraty.backend.service.CustomOfferSchedule;
 import com.omraty.backend.service.CustomOfferService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -54,13 +56,22 @@ public class AdminCustomOfferController {
                         .findByIds(offers.stream().map(CustomOffer::userId).distinct().toList())
                         .stream()
                         .collect(Collectors.toMap(User::id, user -> user));
+        Map<Long, CustomOfferSchedule> schedules = customOfferService.findSchedules(offers);
         return ResponseEntity.ok(
                 offers.stream()
-                        .map(offer -> toResponse(offer, clients.get(offer.userId())))
+                        .map(
+                                offer ->
+                                        toResponse(
+                                                offer,
+                                                clients.get(offer.userId()),
+                                                schedules.get(offer.id())))
                         .toList());
     }
 
-    /** Crée la proposition et envoie au client la notification qui ouvre son paiement. */
+    /**
+     * Crée la proposition et envoie au client la notification qui ouvre son paiement ; les tranches
+     * suivantes éventuelles sont programmées (voir CustomOfferService.create).
+     */
     @PostMapping
     public ResponseEntity<AdminCustomOfferResponse> createOffer(
             @Valid @RequestBody CreateCustomOfferRequest request) {
@@ -71,19 +82,47 @@ public class AdminCustomOfferController {
                         request.description(),
                         request.amount(),
                         request.packageId(),
-                        request.expiresAt());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(toResponse(offer, authRepository.findById(offer.userId()).orElse(null)));
+                        request.expiresAt(),
+                        request.installments() == null
+                                ? List.of()
+                                : request.installments().stream()
+                                        .map(
+                                                installment ->
+                                                        installment == null
+                                                                ? null
+                                                                : new CustomOfferService
+                                                                        .ScheduledInstallment(
+                                                                        installment.amount(),
+                                                                        installment.sendAt(),
+                                                                        installment.expiresAt()))
+                                        .toList());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(offer));
     }
 
     @PostMapping("/{id}/cancel")
     public ResponseEntity<AdminCustomOfferResponse> cancelOffer(@PathVariable long id) {
-        CustomOffer offer = customOfferService.cancel(id);
-        return ResponseEntity.ok(
-                toResponse(offer, authRepository.findById(offer.userId()).orElse(null)));
+        return ResponseEntity.ok(toResponse(customOfferService.cancel(id)));
     }
 
-    private AdminCustomOfferResponse toResponse(CustomOffer offer, User client) {
+    /**
+     * Annule les tranches pas encore envoyées de l'échéancier de cette proposition (voir
+     * CustomOfferService.cancelScheduledInstallments).
+     */
+    @PostMapping("/{id}/cancel-installments")
+    public ResponseEntity<AdminCustomOfferResponse> cancelInstallments(@PathVariable long id) {
+        customOfferService.cancelScheduledInstallments(id);
+        return ResponseEntity.ok(toResponse(customOfferService.getById(id)));
+    }
+
+    private AdminCustomOfferResponse toResponse(CustomOffer offer) {
+        return toResponse(
+                offer,
+                authRepository.findById(offer.userId()).orElse(null),
+                customOfferService.findSchedule(offer).orElse(null));
+    }
+
+    private AdminCustomOfferResponse toResponse(
+            CustomOffer offer, User client, CustomOfferSchedule schedule) {
         String packageLabel =
                 offer.packageId() == null
                         ? null
@@ -103,6 +142,10 @@ public class AdminCustomOfferController {
                 offer.expiresAt(),
                 offer.status(),
                 customOfferService.findPayment(offer).map(BookingPayment::status).orElse(null),
-                offer.createdAt());
+                offer.createdAt(),
+                schedule == null || schedule.itemForOffer(offer.id()) == null
+                        ? null
+                        : schedule.itemForOffer(offer.id()).sequence(),
+                CustomOfferScheduleResponse.from(schedule));
     }
 }

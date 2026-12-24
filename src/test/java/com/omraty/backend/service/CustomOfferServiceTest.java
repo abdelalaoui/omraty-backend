@@ -12,14 +12,17 @@ import static org.mockito.Mockito.when;
 
 import com.omraty.backend.entities.BookingPayment;
 import com.omraty.backend.entities.CustomOffer;
+import com.omraty.backend.entities.CustomOfferInstallment;
 import com.omraty.backend.entities.Notification;
 import com.omraty.backend.entities.User;
+import com.omraty.backend.entities.enums.CustomOfferInstallmentStatus;
 import com.omraty.backend.entities.enums.CustomOfferStatus;
 import com.omraty.backend.entities.enums.PaymentPlan;
 import com.omraty.backend.entities.enums.PaymentStatus;
 import com.omraty.backend.exception.CustomOfferException;
 import com.omraty.backend.repository.AuthRepository;
 import com.omraty.backend.repository.BookingPaymentRepository;
+import com.omraty.backend.repository.CustomOfferInstallmentRepository;
 import com.omraty.backend.repository.CustomOfferRepository;
 import com.omraty.backend.repository.PackageRepository;
 import java.math.BigDecimal;
@@ -45,6 +48,7 @@ class CustomOfferServiceTest {
     @Mock private BookingPaymentRepository bookingPaymentRepository;
     @Mock private BookingPaymentService bookingPaymentService;
     @Mock private NotificationService notificationService;
+    @Mock private CustomOfferInstallmentRepository installmentRepository;
 
     private CustomOfferService customOfferService;
 
@@ -57,7 +61,8 @@ class CustomOfferServiceTest {
                         packageRepository,
                         bookingPaymentRepository,
                         bookingPaymentService,
-                        notificationService);
+                        notificationService,
+                        installmentRepository);
     }
 
     private static User client() {
@@ -305,5 +310,215 @@ class CustomOfferServiceTest {
 
         assertThatThrownBy(() -> customOfferService.cancel(5L))
                 .isInstanceOf(CustomOfferException.CustomOfferStateException.class);
+    }
+
+    // --- Paiement en plusieurs tranches ---
+
+    private static final BigDecimal FIRST = new BigDecimal("200000");
+    private static final BigDecimal SECOND = new BigDecimal("150000");
+
+    private static CustomOffer planOffer(
+            long id, String title, BigDecimal amount, CustomOfferStatus status) {
+        return new CustomOffer(
+                id,
+                USER_ID,
+                title,
+                "Hôtel près du Haram",
+                amount,
+                null,
+                LocalDateTime.now().plusDays(2),
+                status,
+                null,
+                LocalDateTime.now());
+    }
+
+    private static CustomOfferInstallment first() {
+        return new CustomOfferInstallment(
+                20L, 1L, 1, FIRST, null, null, CustomOfferInstallmentStatus.SENT, 1L);
+    }
+
+    private static CustomOfferInstallment second(LocalDateTime sendAt) {
+        return new CustomOfferInstallment(
+                21L,
+                1L,
+                2,
+                SECOND,
+                sendAt,
+                sendAt.plusDays(5),
+                CustomOfferInstallmentStatus.SCHEDULED,
+                null);
+    }
+
+    @Test
+    void create_withInstallments_numbersTheTitleAndSchedulesTheNextOnes() {
+        when(authRepository.findByPhone("+22236000000")).thenReturn(Optional.of(client()));
+        LocalDateTime deadline = LocalDateTime.now().plusDays(2);
+        LocalDateTime sendAt = LocalDateTime.now().plusDays(30);
+        CustomOffer created = planOffer(1L, "Omra famille (1/3)", FIRST, CustomOfferStatus.PENDING);
+        when(customOfferRepository.insert(
+                        USER_ID, "Omra famille (1/3)", null, FIRST, null, deadline))
+                .thenReturn(created);
+
+        customOfferService.create(
+                "36000000",
+                "Omra famille",
+                null,
+                FIRST,
+                null,
+                deadline,
+                List.of(
+                        new CustomOfferService.ScheduledInstallment(
+                                SECOND, sendAt, sendAt.plusDays(5)),
+                        new CustomOfferService.ScheduledInstallment(
+                                SECOND, sendAt.plusDays(30), sendAt.plusDays(35))));
+
+        verify(installmentRepository).insertFirst(1L, FIRST);
+        verify(installmentRepository).insertScheduled(1L, 2, SECOND, sendAt, sendAt.plusDays(5));
+        verify(installmentRepository)
+                .insertScheduled(1L, 3, SECOND, sendAt.plusDays(30), sendAt.plusDays(35));
+        verify(notificationService)
+                .create(
+                        eq(USER_ID),
+                        eq("Omra famille (1/3)"),
+                        eq("الدفعة 1/3 : 200000 MRU — المبلغ الإجمالي : 500000 MRU"),
+                        eq(Notification.ACTION_PAY_CUSTOM_OFFER),
+                        eq(1L));
+    }
+
+    @Test
+    void create_withAnInstallmentSentInThePast_isRefused() {
+        LocalDateTime past = LocalDateTime.now().minusHours(1);
+
+        assertThatThrownBy(
+                        () ->
+                                customOfferService.create(
+                                        "36000000",
+                                        "Omra famille",
+                                        null,
+                                        FIRST,
+                                        null,
+                                        LocalDateTime.now().plusDays(2),
+                                        List.of(
+                                                new CustomOfferService.ScheduledInstallment(
+                                                        SECOND, past, past.plusDays(5)))))
+                .isInstanceOf(CustomOfferException.InvalidCustomOfferRequestException.class)
+                .hasMessageContaining("Tranche 2");
+        verify(customOfferRepository, never())
+                .insert(any(), anyString(), any(), any(), any(), any());
+    }
+
+    @Test
+    void processScheduledInstallment_whenDueAndPreviousPaid_sendsANewOfferToTheClient() {
+        LocalDateTime sendAt = LocalDateTime.now().minusMinutes(1);
+        CustomOfferInstallment second = second(sendAt);
+        when(installmentRepository.lockIfScheduled(21L)).thenReturn(Optional.of(second));
+        when(installmentRepository.findByRootOfferId(1L)).thenReturn(List.of(first(), second));
+        when(customOfferRepository.findById(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L, "Omra famille (1/2)", FIRST, CustomOfferStatus.PAID)));
+        CustomOffer sent = planOffer(2L, "Omra famille (2/2)", SECOND, CustomOfferStatus.PENDING);
+        when(customOfferRepository.insert(
+                        USER_ID,
+                        "Omra famille (2/2)",
+                        "Hôtel près du Haram",
+                        SECOND,
+                        null,
+                        sendAt.plusDays(5)))
+                .thenReturn(sent);
+
+        assertThat(customOfferService.processScheduledInstallment(21L)).isTrue();
+
+        verify(installmentRepository).markSent(21L, 2L);
+        verify(notificationService)
+                .create(
+                        eq(USER_ID),
+                        eq("Omra famille (2/2)"),
+                        eq("حان موعد الدفعة 2/2 : 150000 MRU — المتبقي : 150000 MRU"),
+                        eq(Notification.ACTION_PAY_CUSTOM_OFFER),
+                        eq(2L));
+    }
+
+    @Test
+    void processScheduledInstallment_whilePreviousIsUnpaid_waits() {
+        CustomOfferInstallment second = second(LocalDateTime.now().minusMinutes(1));
+        when(installmentRepository.lockIfScheduled(21L)).thenReturn(Optional.of(second));
+        when(installmentRepository.findByRootOfferId(1L)).thenReturn(List.of(first(), second));
+        when(customOfferRepository.findById(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L,
+                                        "Omra famille (1/2)",
+                                        FIRST,
+                                        CustomOfferStatus.PENDING)));
+
+        assertThat(customOfferService.processScheduledInstallment(21L)).isFalse();
+
+        verify(installmentRepository, never()).markSent(any(Long.class), any(Long.class));
+        verify(installmentRepository, never()).cancel(21L);
+    }
+
+    @Test
+    void processScheduledInstallment_whenPreviousExpired_cancelsIt() {
+        CustomOfferInstallment second = second(LocalDateTime.now().plusDays(3));
+        when(installmentRepository.lockIfScheduled(21L)).thenReturn(Optional.of(second));
+        when(installmentRepository.findByRootOfferId(1L)).thenReturn(List.of(first(), second));
+        when(customOfferRepository.findById(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L,
+                                        "Omra famille (1/2)",
+                                        FIRST,
+                                        CustomOfferStatus.EXPIRED)));
+
+        assertThat(customOfferService.processScheduledInstallment(21L)).isFalse();
+
+        verify(installmentRepository).cancel(21L);
+        verify(notificationService, never())
+                .create(any(), anyString(), anyString(), anyString(), any(Long.class));
+    }
+
+    @Test
+    void processScheduledInstallment_beforeItsDate_waits() {
+        CustomOfferInstallment second = second(LocalDateTime.now().plusDays(3));
+        when(installmentRepository.lockIfScheduled(21L)).thenReturn(Optional.of(second));
+        when(installmentRepository.findByRootOfferId(1L)).thenReturn(List.of(first(), second));
+        when(customOfferRepository.findById(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L, "Omra famille (1/2)", FIRST, CustomOfferStatus.PAID)));
+
+        assertThat(customOfferService.processScheduledInstallment(21L)).isFalse();
+
+        verify(installmentRepository, never()).markSent(any(Long.class), any(Long.class));
+    }
+
+    @Test
+    void cancel_ofAnInstallmentOffer_cancelsTheNextScheduledOnes() {
+        when(customOfferRepository.findByIdForUpdate(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L,
+                                        "Omra famille (1/2)",
+                                        FIRST,
+                                        CustomOfferStatus.PENDING)));
+        when(customOfferRepository.cancel(1L))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        1L,
+                                        "Omra famille (1/2)",
+                                        FIRST,
+                                        CustomOfferStatus.CANCELLED)));
+        when(installmentRepository.findByCustomOfferId(1L)).thenReturn(Optional.of(first()));
+
+        customOfferService.cancel(1L);
+
+        verify(installmentRepository).cancelScheduled(1L);
     }
 }
