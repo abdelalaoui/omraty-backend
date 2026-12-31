@@ -138,6 +138,27 @@ public class CustomOfferInstallmentRepository {
                 id);
     }
 
+    /**
+     * Nouveau montant et nouvelles dates d'une tranche, seulement si elle est encore programmée
+     * (une tranche en cours d'envoi est verrouillée par l'envoi, puis n'est plus SCHEDULED).
+     */
+    public Optional<CustomOfferInstallment> updateScheduled(
+            long id, BigDecimal amount, LocalDateTime sendAt, LocalDateTime expiresAt) {
+        return jdbcTemplate
+                .query(
+                        "UPDATE custom_offer_installment SET amount = ?, send_at = ?, expires_at ="
+                                + " ?, updated_at = now() WHERE id = ? AND status = 'SCHEDULED'"
+                                + " RETURNING "
+                                + COLUMNS,
+                        ROW_MAPPER,
+                        amount,
+                        sendAt,
+                        expiresAt,
+                        id)
+                .stream()
+                .findFirst();
+    }
+
     public int cancel(long id) {
         return jdbcTemplate.update(
                 "UPDATE custom_offer_installment SET status = 'CANCELLED', updated_at = now()"

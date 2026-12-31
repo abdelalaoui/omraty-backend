@@ -102,6 +102,14 @@ public class CustomOfferRepository {
         return jdbcTemplate.update(CustomOfferTable.MARK_PAID_BY_PAYMENT_ID, paymentId);
     }
 
+    /** Nouvelle date limite, seulement si la proposition est encore en attente. */
+    public Optional<CustomOffer> updateExpiresAt(long id, LocalDateTime expiresAt) {
+        return jdbcTemplate
+                .query(CustomOfferTable.UPDATE_EXPIRES_AT, CUSTOM_OFFER_ROW_MAPPER, expiresAt, id)
+                .stream()
+                .findFirst();
+    }
+
     public Optional<CustomOffer> cancel(long id) {
         return jdbcTemplate.query(CustomOfferTable.CANCEL, CUSTOM_OFFER_ROW_MAPPER, id).stream()
                 .findFirst();

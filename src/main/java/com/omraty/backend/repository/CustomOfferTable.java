@@ -44,6 +44,12 @@ final class CustomOfferTable {
             "UPDATE custom_offer SET status = 'PAID', updated_at = now() WHERE booking_payment_id"
                     + " = ? AND status IN ('PENDING', 'EXPIRED')";
 
+    // Nouvelle date limite d'une proposition pas encore payée (voir CustomOfferService).
+    static final String UPDATE_EXPIRES_AT =
+            "UPDATE custom_offer SET expires_at = ?, updated_at = now() WHERE id = ? AND status ="
+                    + " 'PENDING' RETURNING "
+                    + CUSTOM_OFFER_COLUMNS;
+
     static final String CANCEL =
             "UPDATE custom_offer SET status = 'CANCELLED', updated_at = now() WHERE id = ? AND"
                     + " status = 'PENDING' RETURNING "
