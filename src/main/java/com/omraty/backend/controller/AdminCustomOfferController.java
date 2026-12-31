@@ -1,6 +1,8 @@
 package com.omraty.backend.controller;
 
 import com.omraty.backend.dto.request.CreateCustomOfferRequest;
+import com.omraty.backend.dto.request.CustomOfferInstallmentRequest;
+import com.omraty.backend.dto.request.UpdateCustomOfferRequest;
 import com.omraty.backend.dto.response.AdminCustomOfferResponse;
 import com.omraty.backend.dto.response.CustomOfferScheduleResponse;
 import com.omraty.backend.entities.BookingPayment;
@@ -19,8 +21,10 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -111,6 +115,28 @@ public class AdminCustomOfferController {
     @PostMapping("/{id}/cancel-installments")
     public ResponseEntity<AdminCustomOfferResponse> cancelInstallments(@PathVariable long id) {
         customOfferService.cancelScheduledInstallments(id);
+        return ResponseEntity.ok(toResponse(customOfferService.getById(id)));
+    }
+
+    /** Nouvelle date limite d'une proposition envoyée mais pas encore payée. */
+    @PatchMapping("/{id}")
+    public ResponseEntity<AdminCustomOfferResponse> updateOffer(
+            @PathVariable long id, @Valid @RequestBody UpdateCustomOfferRequest request) {
+        return ResponseEntity.ok(
+                toResponse(customOfferService.updateExpiresAt(id, request.expiresAt())));
+    }
+
+    /**
+     * Modifie une tranche pas encore envoyée (montant, date d'envoi, date limite) de l'échéancier
+     * de la proposition {id}.
+     */
+    @PutMapping("/{id}/installments/{sequence}")
+    public ResponseEntity<AdminCustomOfferResponse> updateInstallment(
+            @PathVariable long id,
+            @PathVariable int sequence,
+            @RequestBody CustomOfferInstallmentRequest request) {
+        customOfferService.updateScheduledInstallment(
+                id, sequence, request.amount(), request.sendAt(), request.expiresAt());
         return ResponseEntity.ok(toResponse(customOfferService.getById(id)));
     }
 

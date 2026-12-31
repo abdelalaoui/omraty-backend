@@ -393,6 +393,99 @@ public class CustomOfferService {
         return cancelled;
     }
 
+    /**
+     * Nouvelle date limite d'une proposition envoyée mais pas encore payée (tranche comprise).
+     *
+     * @throws CustomOfferException.InvalidCustomOfferRequestException si la date n'est pas dans le
+     *     futur.
+     * @throws CustomOfferException.CustomOfferStateException si la proposition n'est plus en
+     *     attente.
+     */
+    @Transactional
+    public CustomOffer updateExpiresAt(long offerId, LocalDateTime expiresAt) {
+        if (expiresAt == null || !expiresAt.isAfter(LocalDateTime.now())) {
+            throw invalid("La date limite doit être dans le futur");
+        }
+        CustomOffer offer =
+                customOfferRepository
+                        .findByIdForUpdate(offerId)
+                        .orElseThrow(() -> notFound(offerId));
+        if (offer.status() != CustomOfferStatus.PENDING) {
+            throw state("Seule une proposition en attente de paiement peut être modifiée");
+        }
+        return customOfferRepository
+                .updateExpiresAt(offerId, expiresAt)
+                .orElseThrow(
+                        () ->
+                                state(
+                                        "Seule une proposition en attente de paiement peut être modifiée"));
+    }
+
+    /**
+     * Modifie une tranche pas encore envoyée de l'échéancier de cette proposition : montant, date
+     * d'envoi et date limite. La date d'envoi reste dans le futur et entre celles des tranches
+     * voisines.
+     *
+     * @throws CustomOfferException.InvalidCustomOfferRequestException si une valeur est invalide.
+     * @throws CustomOfferException.CustomOfferStateException si la tranche est déjà envoyée ou
+     *     annulée.
+     */
+    @Transactional
+    public CustomOfferInstallment updateScheduledInstallment(
+            long offerId,
+            int sequence,
+            BigDecimal amount,
+            LocalDateTime sendAt,
+            LocalDateTime expiresAt) {
+        CustomOfferInstallment anchor =
+                installmentRepository
+                        .findByCustomOfferId(offerId)
+                        .orElseThrow(() -> state("Cette proposition n'a pas de tranches"));
+        List<CustomOfferInstallment> plan =
+                installmentRepository.findByRootOfferId(anchor.rootOfferId());
+        CustomOfferInstallment target =
+                plan.stream()
+                        .filter(item -> item.sequence() == sequence)
+                        .findFirst()
+                        .orElseThrow(() -> invalid("Tranche " + sequence + " introuvable"));
+        if (target.status() != CustomOfferInstallmentStatus.SCHEDULED) {
+            throw state("Seule une tranche pas encore envoyée peut être modifiée");
+        }
+        String label = "Tranche " + sequence + " : ";
+        if (amount == null || amount.signum() <= 0) {
+            throw invalid(label + "le montant doit être supérieur à 0");
+        }
+        if (sendAt == null || !sendAt.isAfter(LocalDateTime.now())) {
+            throw invalid(label + "la date d'envoi doit être dans le futur");
+        }
+        if (expiresAt == null || !expiresAt.isAfter(sendAt)) {
+            throw invalid(label + "la date limite doit être après la date d'envoi");
+        }
+        for (CustomOfferInstallment other : plan) {
+            if (other.sendAt() == null) {
+                continue;
+            }
+            if (other.sequence() < sequence && !sendAt.isAfter(other.sendAt())) {
+                throw invalid(
+                        label
+                                + "la date d'envoi doit être après celle de la tranche "
+                                + other.sequence());
+            }
+            if (other.sequence() > sequence
+                    && other.status() == CustomOfferInstallmentStatus.SCHEDULED
+                    && !sendAt.isBefore(other.sendAt())) {
+                throw invalid(
+                        label
+                                + "la date d'envoi doit être avant celle de la tranche "
+                                + other.sequence());
+            }
+        }
+        return installmentRepository
+                .updateScheduled(target.id(), amount, sendAt, expiresAt)
+                .orElseThrow(
+                        () -> state("Seule une tranche pas encore envoyée peut être modifiée"));
+    }
+
     private static String withSequence(String title, int sequence, int count) {
         return title + " (" + sequence + "/" + count + ")";
     }

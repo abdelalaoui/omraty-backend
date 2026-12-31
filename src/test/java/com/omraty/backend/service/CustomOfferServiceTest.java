@@ -521,4 +521,108 @@ class CustomOfferServiceTest {
 
         verify(installmentRepository).cancelScheduled(1L);
     }
+
+    // --- Modification ---
+
+    private static CustomOfferInstallment third(LocalDateTime sendAt) {
+        return new CustomOfferInstallment(
+                22L,
+                1L,
+                3,
+                SECOND,
+                sendAt,
+                sendAt.plusDays(5),
+                CustomOfferInstallmentStatus.SCHEDULED,
+                null);
+    }
+
+    @Test
+    void updateScheduledInstallment_changesTheAmountAndDatesOfAScheduledTranche() {
+        LocalDateTime sendAt = LocalDateTime.now().plusDays(10);
+        LocalDateTime newSendAt = LocalDateTime.now().plusDays(20);
+        when(installmentRepository.findByCustomOfferId(1L)).thenReturn(Optional.of(first()));
+        when(installmentRepository.findByRootOfferId(1L))
+                .thenReturn(List.of(first(), second(sendAt), third(sendAt.plusDays(30))));
+        when(installmentRepository.updateScheduled(21L, FIRST, newSendAt, newSendAt.plusDays(3)))
+                .thenReturn(Optional.of(second(newSendAt)));
+
+        customOfferService.updateScheduledInstallment(
+                1L, 2, FIRST, newSendAt, newSendAt.plusDays(3));
+
+        verify(installmentRepository).updateScheduled(21L, FIRST, newSendAt, newSendAt.plusDays(3));
+    }
+
+    @Test
+    void updateScheduledInstallment_afterTheNextTranche_isRefused() {
+        LocalDateTime sendAt = LocalDateTime.now().plusDays(10);
+        when(installmentRepository.findByCustomOfferId(1L)).thenReturn(Optional.of(first()));
+        when(installmentRepository.findByRootOfferId(1L))
+                .thenReturn(List.of(first(), second(sendAt), third(sendAt.plusDays(30))));
+
+        assertThatThrownBy(
+                        () ->
+                                customOfferService.updateScheduledInstallment(
+                                        1L, 2, SECOND, sendAt.plusDays(40), sendAt.plusDays(45)))
+                .isInstanceOf(CustomOfferException.InvalidCustomOfferRequestException.class)
+                .hasMessageContaining("tranche 3");
+        verify(installmentRepository, never())
+                .updateScheduled(any(Long.class), any(), any(), any());
+    }
+
+    @Test
+    void updateScheduledInstallment_ofASentTranche_isRefused() {
+        CustomOfferInstallment sent =
+                new CustomOfferInstallment(
+                        21L,
+                        1L,
+                        2,
+                        SECOND,
+                        LocalDateTime.now().minusDays(1),
+                        LocalDateTime.now().plusDays(4),
+                        CustomOfferInstallmentStatus.SENT,
+                        2L);
+        when(installmentRepository.findByCustomOfferId(1L)).thenReturn(Optional.of(first()));
+        when(installmentRepository.findByRootOfferId(1L)).thenReturn(List.of(first(), sent));
+        LocalDateTime later = LocalDateTime.now().plusDays(10);
+
+        assertThatThrownBy(
+                        () ->
+                                customOfferService.updateScheduledInstallment(
+                                        1L, 2, SECOND, later, later.plusDays(5)))
+                .isInstanceOf(CustomOfferException.CustomOfferStateException.class);
+    }
+
+    @Test
+    void updateExpiresAt_movesTheDeadlineOfAPendingOffer() {
+        LocalDateTime deadline = LocalDateTime.now().plusDays(7);
+        when(customOfferRepository.findByIdForUpdate(5L))
+                .thenReturn(
+                        Optional.of(
+                                offer(
+                                        CustomOfferStatus.PENDING,
+                                        LocalDateTime.now().plusDays(1),
+                                        null)));
+        CustomOffer updated = offer(CustomOfferStatus.PENDING, deadline, null);
+        when(customOfferRepository.updateExpiresAt(5L, deadline)).thenReturn(Optional.of(updated));
+
+        assertThat(customOfferService.updateExpiresAt(5L, deadline)).isEqualTo(updated);
+    }
+
+    @Test
+    void updateExpiresAt_ofAPaidOffer_isRefused() {
+        when(customOfferRepository.findByIdForUpdate(5L))
+                .thenReturn(
+                        Optional.of(
+                                offer(
+                                        CustomOfferStatus.PAID,
+                                        LocalDateTime.now().plusDays(1),
+                                        60L)));
+
+        assertThatThrownBy(
+                        () ->
+                                customOfferService.updateExpiresAt(
+                                        5L, LocalDateTime.now().plusDays(7)))
+                .isInstanceOf(CustomOfferException.CustomOfferStateException.class);
+        verify(customOfferRepository, never()).updateExpiresAt(any(Long.class), any());
+    }
 }
