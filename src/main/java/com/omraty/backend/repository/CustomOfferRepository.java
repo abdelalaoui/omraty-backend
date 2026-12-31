@@ -110,6 +110,14 @@ public class CustomOfferRepository {
                 .findFirst();
     }
 
+    /** Proposition expirée de nouveau payable jusqu'à expiresAt. */
+    public Optional<CustomOffer> reactivate(long id, LocalDateTime expiresAt) {
+        return jdbcTemplate
+                .query(CustomOfferTable.REACTIVATE, CUSTOM_OFFER_ROW_MAPPER, expiresAt, id)
+                .stream()
+                .findFirst();
+    }
+
     public Optional<CustomOffer> cancel(long id) {
         return jdbcTemplate.query(CustomOfferTable.CANCEL, CUSTOM_OFFER_ROW_MAPPER, id).stream()
                 .findFirst();

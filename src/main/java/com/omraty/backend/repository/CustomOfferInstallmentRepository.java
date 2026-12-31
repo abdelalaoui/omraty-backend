@@ -166,6 +166,19 @@ public class CustomOfferInstallmentRepository {
                 id);
     }
 
+    /**
+     * Tranches annulées jamais envoyées après la tranche sequence : de nouveau programmées (voir
+     * CustomOfferService.reactivate).
+     */
+    public int restoreCancelledAfter(long rootOfferId, int sequence) {
+        return jdbcTemplate.update(
+                "UPDATE custom_offer_installment SET status = 'SCHEDULED', updated_at = now()"
+                        + " WHERE root_offer_id = ? AND sequence > ? AND status = 'CANCELLED' AND"
+                        + " custom_offer_id IS NULL",
+                rootOfferId,
+                sequence);
+    }
+
     /** Tranches encore programmées de cet échéancier : elles ne seront pas envoyées. */
     public int cancelScheduled(long rootOfferId) {
         return jdbcTemplate.update(

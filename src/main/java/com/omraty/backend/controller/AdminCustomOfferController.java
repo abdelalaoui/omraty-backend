@@ -2,6 +2,7 @@ package com.omraty.backend.controller;
 
 import com.omraty.backend.dto.request.CreateCustomOfferRequest;
 import com.omraty.backend.dto.request.CustomOfferInstallmentRequest;
+import com.omraty.backend.dto.request.ReactivateCustomOfferRequest;
 import com.omraty.backend.dto.request.UpdateCustomOfferRequest;
 import com.omraty.backend.dto.response.AdminCustomOfferResponse;
 import com.omraty.backend.dto.response.CustomOfferScheduleResponse;
@@ -116,6 +117,19 @@ public class AdminCustomOfferController {
     public ResponseEntity<AdminCustomOfferResponse> cancelInstallments(@PathVariable long id) {
         customOfferService.cancelScheduledInstallments(id);
         return ResponseEntity.ok(toResponse(customOfferService.getById(id)));
+    }
+
+    /**
+     * Remet en paiement une proposition expirée et renvoie la notification au client (voir
+     * CustomOfferService.reactivate).
+     */
+    @PostMapping("/{id}/reactivate")
+    public ResponseEntity<AdminCustomOfferResponse> reactivateOffer(
+            @PathVariable long id, @Valid @RequestBody ReactivateCustomOfferRequest request) {
+        return ResponseEntity.ok(
+                toResponse(
+                        customOfferService.reactivate(
+                                id, request.expiresAt(), request.restoreNextInstallments())));
     }
 
     /** Nouvelle date limite d'une proposition envoyée mais pas encore payée. */
