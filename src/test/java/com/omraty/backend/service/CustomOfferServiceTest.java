@@ -625,4 +625,79 @@ class CustomOfferServiceTest {
                 .isInstanceOf(CustomOfferException.CustomOfferStateException.class);
         verify(customOfferRepository, never()).updateExpiresAt(any(Long.class), any());
     }
+
+    // --- Réactivation ---
+
+    @Test
+    void reactivate_reopensAnExpiredTrancheRestoresTheNextOnesAndNotifiesTheClient() {
+        LocalDateTime deadline = LocalDateTime.now().plusDays(3);
+        CustomOffer expired =
+                planOffer(2L, "Omra famille (2/3)", SECOND, CustomOfferStatus.EXPIRED);
+        CustomOffer reopened =
+                planOffer(2L, "Omra famille (2/3)", SECOND, CustomOfferStatus.PENDING);
+        when(customOfferRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(expired));
+        when(customOfferRepository.reactivate(2L, deadline)).thenReturn(Optional.of(reopened));
+        when(installmentRepository.findByCustomOfferId(2L))
+                .thenReturn(
+                        Optional.of(
+                                new CustomOfferInstallment(
+                                        21L,
+                                        1L,
+                                        2,
+                                        SECOND,
+                                        LocalDateTime.now().minusDays(1),
+                                        LocalDateTime.now().minusHours(1),
+                                        CustomOfferInstallmentStatus.SENT,
+                                        2L)));
+
+        assertThat(customOfferService.reactivate(2L, deadline, true)).isEqualTo(reopened);
+
+        verify(installmentRepository).restoreCancelledAfter(1L, 2);
+        verify(notificationService)
+                .create(
+                        eq(USER_ID),
+                        eq("Omra famille (2/3)"),
+                        eq("المبلغ : 150000 MRU"),
+                        eq(Notification.ACTION_PAY_CUSTOM_OFFER),
+                        eq(2L));
+    }
+
+    @Test
+    void reactivate_withoutRestore_leavesTheNextTranchesCancelled() {
+        LocalDateTime deadline = LocalDateTime.now().plusDays(3);
+        CustomOffer expired =
+                planOffer(2L, "Omra famille (2/3)", SECOND, CustomOfferStatus.EXPIRED);
+        when(customOfferRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(expired));
+        when(customOfferRepository.reactivate(2L, deadline))
+                .thenReturn(
+                        Optional.of(
+                                planOffer(
+                                        2L,
+                                        "Omra famille (2/3)",
+                                        SECOND,
+                                        CustomOfferStatus.PENDING)));
+
+        customOfferService.reactivate(2L, deadline, false);
+
+        verify(installmentRepository, never())
+                .restoreCancelledAfter(any(Long.class), any(Integer.class));
+    }
+
+    @Test
+    void reactivate_ofAPendingOffer_isRefused() {
+        when(customOfferRepository.findByIdForUpdate(5L))
+                .thenReturn(
+                        Optional.of(
+                                offer(
+                                        CustomOfferStatus.PENDING,
+                                        LocalDateTime.now().plusDays(1),
+                                        null)));
+
+        assertThatThrownBy(
+                        () ->
+                                customOfferService.reactivate(
+                                        5L, LocalDateTime.now().plusDays(3), true))
+                .isInstanceOf(CustomOfferException.CustomOfferStateException.class);
+        verify(customOfferRepository, never()).reactivate(any(Long.class), any());
+    }
 }

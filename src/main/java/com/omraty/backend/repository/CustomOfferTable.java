@@ -50,6 +50,13 @@ final class CustomOfferTable {
                     + " 'PENDING' RETURNING "
                     + CUSTOM_OFFER_COLUMNS;
 
+    // Proposition expirée remise en paiement avec une nouvelle date limite (voir
+    // CustomOfferService.reactivate).
+    static final String REACTIVATE =
+            "UPDATE custom_offer SET status = 'PENDING', expires_at = ?, updated_at = now() WHERE"
+                    + " id = ? AND status = 'EXPIRED' RETURNING "
+                    + CUSTOM_OFFER_COLUMNS;
+
     static final String CANCEL =
             "UPDATE custom_offer SET status = 'CANCELLED', updated_at = now() WHERE id = ? AND"
                     + " status = 'PENDING' RETURNING "

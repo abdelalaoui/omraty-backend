@@ -486,6 +486,49 @@ public class CustomOfferService {
                         () -> state("Seule une tranche pas encore envoyée peut être modifiée"));
     }
 
+    /**
+     * Remet en paiement une proposition expirée, jusqu'à une nouvelle date limite, et renvoie la
+     * notification au client. Tranche d'un échéancier : si restoreNextInstallments, les tranches
+     * suivantes annulées sans avoir été envoyées (arrêt automatique de l'échéancier, ou annulation
+     * par l'admin) sont de nouveau programmées.
+     *
+     * @throws CustomOfferException.InvalidCustomOfferRequestException si la date n'est pas dans le
+     *     futur.
+     * @throws CustomOfferException.CustomOfferStateException si la proposition n'est pas expirée.
+     */
+    @Transactional
+    public CustomOffer reactivate(
+            long offerId, LocalDateTime expiresAt, boolean restoreNextInstallments) {
+        if (expiresAt == null || !expiresAt.isAfter(LocalDateTime.now())) {
+            throw invalid("La date limite doit être dans le futur");
+        }
+        CustomOffer offer =
+                customOfferRepository
+                        .findByIdForUpdate(offerId)
+                        .orElseThrow(() -> notFound(offerId));
+        if (offer.status() != CustomOfferStatus.EXPIRED) {
+            throw state("Seule une proposition expirée peut être réactivée");
+        }
+        CustomOffer reactivated =
+                customOfferRepository
+                        .reactivate(offerId, expiresAt)
+                        .orElseThrow(
+                                () -> state("Seule une proposition expirée peut être réactivée"));
+        Optional<CustomOfferInstallment> installment =
+                installmentRepository.findByCustomOfferId(offerId);
+        if (restoreNextInstallments && installment.isPresent()) {
+            installmentRepository.restoreCancelledAfter(
+                    installment.get().rootOfferId(), installment.get().sequence());
+        }
+        notificationService.create(
+                reactivated.userId(),
+                reactivated.title(),
+                "المبلغ : " + formatMru(reactivated.amount()),
+                Notification.ACTION_PAY_CUSTOM_OFFER,
+                reactivated.id());
+        return reactivated;
+    }
+
     private static String withSequence(String title, int sequence, int count) {
         return title + " (" + sequence + "/" + count + ")";
     }
